@@ -99,3 +99,4 @@ Format waktu tugas: `YYYY-MM-DD HH:mm:ss` (waktu lokal). Format tanggal timeline
 - [ ] Tandai tugas selesai, edit tugas, dan hapus tugas.
 - [ ] Matikan backend lalu refresh (muncul pesan error dengan tombol coba lagi).
 - Randra
+- Rafi Akmal Permana (@rafiakmalpermana)
