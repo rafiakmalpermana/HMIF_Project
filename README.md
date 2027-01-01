@@ -95,6 +95,7 @@ Format waktu tugas: `YYYY-MM-DD HH:mm:ss` (waktu lokal). Format tanggal timeline
 - [ ] Atur rentang tanggal melalui pop-up kalender pada **Timeline Program Kerja** dan cek tampilannya di halaman Kalender Timeline
 - [ ] Buat tugas dengan lampiran foto dari Kamera dan Galeri, serta uji pembatalan pemilihan foto (tanpa error)
 - [ ] Tolak izin kamera/notifikasi di Android (muncul pesan, aplikasi tidak crash)
-- [ ] Pengingat: atur 3 menit ke depan, tunggu notifikasi, lalu uji ubah/matikan pengingat
-- [ ] Tandai tugas selesai, edit tugas, dan hapus tugas
-- [ ] Matikan backend lalu refresh (muncul pesan error dengan tombol coba lagi)
+- [ ] Pengingat: atur 3 menit ke depan, tunggu notifikasi, lalu uji ubah/matikan pengingat.
+- [ ] Tandai tugas selesai, edit tugas, dan hapus tugas.
+- [ ] Matikan backend lalu refresh (muncul pesan error dengan tombol coba lagi).
+- Randra
