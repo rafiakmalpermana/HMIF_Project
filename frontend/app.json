@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "PlanHim",
+    "slug": "planhim",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0E213D",
+        "foregroundImage": "./assets/icon.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.planhim.app"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-secure-store",
+      "@react-native-community/datetimepicker",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "PlanHim memakai kamera untuk memotret lampiran tugas.",
+          "photosPermission": "PlanHim memakai galeri untuk melampirkan foto tugas.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#0E213D"
+        }
+      ]
+    ],
+    "scheme": "planhim",
+    "platforms": [
+      "android",
+      "ios",
+      "web"
+    ]
+  }
+}

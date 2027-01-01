@@ -1,0 +1,61 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, View } from 'react-native';
+import { api, errorMessage } from '../../../../src/api';
+import TaskForm from '../../../../src/components/TaskForm';
+import { ErrorBox, ui } from '../../../../src/components/ui';
+import { showAlert } from '../../../../src/dialog';
+import { applyReminder } from '../../../../src/notifications';
+import { useAppDispatch } from '../../../../src/store/hooks';
+import { updateTask } from '../../../../src/store/taskSlice';
+import { colors } from '../../../../src/theme';
+import type { PickedPhoto, Task, TaskInput } from '../../../../src/types';
+
+export default function EditTaskScreen() {
+  const id = Number(useLocalSearchParams<{ id: string }>().id);
+  const dispatch = useAppDispatch();
+  const [task, setTask] = useState<Task | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    setError(null);
+    api.task(id).then(setTask, (e) => setError(errorMessage(e)));
+  }, [id, attempt]);
+
+  if (!task) {
+    return (
+      <View style={[ui.screen, ui.center]}>
+        {error ? (
+          <ErrorBox message={error} onRetry={() => setAttempt(attempt + 1)} />
+        ) : (
+          <ActivityIndicator size="large" color={colors.primary} />
+        )}
+      </View>
+    );
+  }
+
+  const submit = async (input: TaskInput, photo: PickedPhoto | null) => {
+    const result = await dispatch(updateTask({ id, body: input }));
+    if (!updateTask.fulfilled.match(result)) {
+      return showAlert('Gagal menyimpan', result.payload ?? 'Coba lagi');
+    }
+
+    const problems: string[] = [];
+    if (!(await applyReminder(result.payload))) problems.push('Pengingat gagal dijadwalkan.');
+    if (photo) {
+      try {
+        await api.uploadPhoto(id, photo);
+      } catch (e) {
+        problems.push(`Foto gagal diunggah: ${errorMessage(e)}`);
+      }
+    }
+
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+
+    if (problems.length) showAlert('Perubahan tersimpan dengan catatan', problems.join('\n'));
+  };
+
+  return <TaskForm task={task} submitLabel="Simpan Perubahan" onSubmit={submit} />;
+}
