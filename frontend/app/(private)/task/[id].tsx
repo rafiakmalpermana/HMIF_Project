@@ -4,7 +4,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-nat
 
 import { AnimatedCheckbox, MorphButton, MotionFadeSlide } from '../../../components/motion';
 import type { MorphButtonState } from '../../../components/motion';
-import { MOTION_DURATION } from '../../../constants/motion';
+import { MOTION_DURATION, useSafeTimeout } from '../../../constants/motion';
 import AuthImage from '../../../src/components/AuthImage';
 import { Badge, Button, ErrorBox, ui } from '../../../src/components/ui';
 import { formatDateTime, fromApiDate } from '../../../src/date';
@@ -13,6 +13,7 @@ import { applyReminder, cancelReminder, isReminderScheduled } from '../../../src
 import { useAppDispatch, useAppSelector } from '../../../src/store/hooks';
 import { deleteTask, fetchTask, updateTask } from '../../../src/store/taskSlice';
 import { colors, priorityInfo, statusInfo, typeInfo } from '../../../src/theme';
+import { getTaskCategories } from '../../../src/types';
 
 export default function TaskDetailScreen() {
   const id = Number(useLocalSearchParams<{ id: string }>().id);
@@ -21,16 +22,28 @@ export default function TaskDetailScreen() {
   const task = current?.id === id ? current : null;
   const [scheduled, setScheduled] = useState(false);
   const [toggleState, setToggleState] = useState<MorphButtonState>('idle');
+  const { schedule } = useSafeTimeout();
+
+  const validId = Number.isInteger(id) && id > 0;
 
   useFocusEffect(
     useCallback(() => {
-      void dispatch(fetchTask(id));
-    }, [dispatch, id])
+      if (validId) void dispatch(fetchTask(id));
+    }, [dispatch, id, validId])
   );
 
   useEffect(() => {
     if (task) void isReminderScheduled(task.id).then(setScheduled);
   }, [task]);
+
+  if (!validId) {
+    return (
+      <View style={[ui.screen, ui.center]}>
+        <ErrorBox message="ID tugas tidak valid." />
+        <Button title="Kembali ke Dashboard" variant="outline" onPress={() => router.replace('/')} />
+      </View>
+    );
+  }
 
   if (!task) {
     return (
@@ -44,7 +57,7 @@ export default function TaskDetailScreen() {
     );
   }
 
-  const type = typeInfo[task.category_type] ?? typeInfo.departemen;
+  const taskCategories = getTaskCategories(task);
   const done = task.status === 'done';
 
   const toggleDone = async () => {
@@ -53,11 +66,11 @@ export default function TaskDetailScreen() {
     if (updateTask.fulfilled.match(result)) {
       await applyReminder(result.payload);
       setToggleState('success');
-      setTimeout(() => setToggleState('idle'), MOTION_DURATION.successHold);
+      schedule(() => setToggleState('idle'), MOTION_DURATION.successHold);
     } else {
       setToggleState('error');
       showAlert('Gagal Mengubah Status', result.payload ?? 'Status tugas tidak berubah.');
-      setTimeout(() => setToggleState('idle'), 900);
+      schedule(() => setToggleState('idle'), 900);
     }
   };
 
@@ -107,7 +120,11 @@ export default function TaskDetailScreen() {
         </View>
 
         <View style={ui.row}>
-          <Badge label={`${type.label}: ${task.category_name}`} color={type.color} bg={type.bg} />
+          {taskCategories.map((cat) => {
+            const info = typeInfo[cat.type] ?? typeInfo.departemen;
+            const prefix = cat.type === 'timeline_proker' ? 'Timeline' : info.label;
+            return <Badge key={cat.id} label={`${prefix}: ${cat.name}`} color={info.color} bg={info.bg} />;
+          })}
           <Badge label={`Prioritas ${priorityInfo[task.priority].label}`} color={priorityInfo[task.priority].color} />
           <Badge label={statusInfo[task.status].label} color={statusInfo[task.status].color} />
         </View>

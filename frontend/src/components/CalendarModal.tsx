@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MorphButton, MotionFadeSlide, MotionModal } from '../../components/motion';
+import { useSafeTimeout } from '../../constants/motion';
 import type { MorphButtonState } from '../../components/motion';
 import { colors } from '../theme';
 import { Button } from './ui';
@@ -84,10 +85,12 @@ export default function CalendarModal({
   const [viewYear, setViewYear] = useState(() => new Date().getFullYear());
   const [viewMonth, setViewMonth] = useState(() => new Date().getMonth());
   const [saveState, setSaveState] = useState<MorphButtonState>('idle');
+  const { schedule, clearAll } = useSafeTimeout();
 
   useEffect(() => {
     if (!visible) return;
 
+    clearAll();
     setSaveState('idle');
     const cleanStart = initialStart ? initialStart.slice(0, 10) : null;
     const cleanEnd = initialEnd ? initialEnd.slice(0, 10) : cleanStart;
@@ -103,7 +106,7 @@ export default function CalendarModal({
       setViewYear(now.getFullYear());
       setViewMonth(now.getMonth());
     }
-  }, [visible, initialStart, initialEnd]);
+  }, [visible, initialStart, initialEnd, clearAll]);
 
   const weeks = useMemo(() => {
     const firstDay = new Date(viewYear, viewMonth, 1).getDay();
@@ -159,12 +162,12 @@ export default function CalendarModal({
         endDate: startDate ? (endDate ?? startDate) : null,
       });
       setSaveState('success');
-      setTimeout(() => {
+      schedule(() => {
         onClose();
       }, 320);
     } catch {
       setSaveState('error');
-      setTimeout(() => setSaveState('idle'), 900);
+      schedule(() => setSaveState('idle'), 900);
     }
   };
 

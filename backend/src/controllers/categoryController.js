@@ -7,10 +7,10 @@ const { removePhoto } = require('../config/upload');
 
 const TYPES = ['departemen', 'divisi', 'program_kerja', 'timeline_proker'];
 const DEFAULT_COLOR = {
-  departemen: '#2B6CB0',
-  divisi: '#0D9488',
-  program_kerja: '#6B46C1',
-  timeline_proker: '#D97706',
+  departemen: '#0E213D',
+  divisi: '#541320',
+  program_kerja: '#8F6D2E',
+  timeline_proker: '#A30B2E',
 };
 
 function color(value) {
@@ -97,6 +97,25 @@ async function update(req, res) {
   if (body.color_hex !== undefined) colorHex = color(body.color_hex);
   else if (type !== current.type) colorHex = DEFAULT_COLOR[type];
 
+  // Jika jenis kategori berubah, pastikan tidak melanggar aturan maks. 1 kategori per jenis pada tugas terkait
+  if (type !== current.type) {
+    const [conflicts] = await pool.execute(
+      `SELECT tc1.task_id
+       FROM task_categories tc1
+       JOIN task_categories tc2 ON tc2.task_id = tc1.task_id AND tc2.category_id <> tc1.category_id
+       JOIN categories c2 ON c2.id = tc2.category_id
+       WHERE tc1.category_id = ? AND c2.type = ?
+       LIMIT 1`,
+      [current.id, type]
+    );
+    if (conflicts.length > 0) {
+      throw new HttpError(
+        400,
+        'Tidak dapat mengubah jenis kategori karena ada tugas yang sudah terhubung ke kategori lain dengan jenis tersebut'
+      );
+    }
+  }
+
   const startRaw = body.start_date !== undefined ? body.start_date : normalizeDate(current.start_date);
   const endRaw = body.end_date !== undefined ? body.end_date : normalizeDate(current.end_date);
   const { startDate, endDate } = resolveTimelineDates(type, startRaw, endRaw);
@@ -111,13 +130,74 @@ async function update(req, res) {
 
 async function remove(req, res) {
   const category = await findOwned('categories', req.params.id, req.userId);
-  const [tasks] = await pool.execute('SELECT id, photo_name FROM tasks WHERE category_id = ? AND user_id = ?', [
-    category.id,
-    req.userId,
-  ]);
-  await pool.execute('DELETE FROM categories WHERE id = ? AND user_id = ?', [category.id, req.userId]);
-  await Promise.all(tasks.map((task) => removePhoto(task.photo_name)));
-  send(res, 200, 'Kategori dihapus', { id: category.id, deleted_task_ids: tasks.map((task) => task.id) });
+  const conn = await pool.getConnection();
+  const tasksToDelete = [];
+
+  try {
+    await conn.beginTransaction();
+
+    // 1. Cari semua tugas milik user yang tertaut ke kategori ini
+    const [affectedTasks] = await conn.execute(
+      `SELECT DISTINCT t.id, t.photo_name
+       FROM tasks t
+       LEFT JOIN task_categories tc ON tc.task_id = t.id
+       WHERE t.user_id = ? AND (tc.category_id = ? OR t.category_id = ?)`,
+      [req.userId, category.id, category.id]
+    );
+
+    // 2. Putuskan relasi kategori ini di tabel pivot
+    await conn.execute('DELETE FROM task_categories WHERE category_id = ?', [category.id]);
+
+    // 3. Evaluasi tugas terdampak: pertahankan yang masih punya kategori lain, hapus yang sudah 0 kategori
+    for (const task of affectedTasks) {
+      const [remaining] = await conn.execute(
+        `SELECT tc.category_id
+         FROM task_categories tc
+         JOIN categories c ON c.id = tc.category_id
+         WHERE tc.task_id = ?
+         ORDER BY FIELD(c.type, 'departemen', 'divisi', 'program_kerja', 'timeline_proker'), c.id
+         LIMIT 1`,
+        [task.id]
+      );
+
+      if (remaining.length > 0) {
+        await conn.execute('UPDATE tasks SET category_id = ? WHERE id = ? AND user_id = ?', [
+          remaining[0].category_id,
+          task.id,
+          req.userId,
+        ]);
+      } else {
+        tasksToDelete.push(task);
+      }
+    }
+
+    // 4. Hapus tugas yang tidak memiliki kategori tersisa
+    if (tasksToDelete.length > 0) {
+      const placeholders = tasksToDelete.map(() => '?').join(', ');
+      await conn.execute(
+        `DELETE FROM tasks WHERE user_id = ? AND id IN (${placeholders})`,
+        [req.userId, ...tasksToDelete.map((t) => t.id)]
+      );
+    }
+
+    // 5. Hapus kategori
+    await conn.execute('DELETE FROM categories WHERE id = ? AND user_id = ?', [category.id, req.userId]);
+
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+
+  // Hapus file foto fisik setelah transaksi DB sukses
+  await Promise.all(tasksToDelete.map((task) => removePhoto(task.photo_name)));
+
+  send(res, 200, 'Kategori dihapus', {
+    id: category.id,
+    deleted_task_ids: tasksToDelete.map((task) => task.id),
+  });
 }
 
 module.exports = { list, create, update, remove };

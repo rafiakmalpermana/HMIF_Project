@@ -3,6 +3,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -33,9 +34,9 @@ import { fetchCategories, updateCategory } from '../../src/store/categorySlice';
 import { useAppDispatch, useAppSelector } from '../../src/store/hooks';
 import { deleteTask, fetchTasks, updateTask } from '../../src/store/taskSlice';
 import { colors, statusInfo, typeInfo } from '../../src/theme';
-import type { Category, CategoryType, Status, Task } from '../../src/types';
+import { getTaskCategories, type Category, type CategoryType, type Status, type Task } from '../../src/types';
 
-const SEARCH_DEBOUNCE_MS = 350;
+const SEARCH_DEBOUNCE_MS = 300;
 const TASK_STATUSES = Object.keys(statusInfo) as Status[];
 
 const PAGE_TITLES: Record<NavKey, { title: string; subtitle: string }> = {
@@ -49,7 +50,7 @@ const PAGE_TITLES: Record<NavKey, { title: string; subtitle: string }> = {
 export default function HomeScreen() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= 768;
-  const isWideDesktop = width >= 1024;
+  const isWideDesktop = width >= 1200;
 
   const dispatch = useAppDispatch();
   const user = useAppSelector((state) => state.auth.user);
@@ -70,7 +71,12 @@ export default function HomeScreen() {
   const activeType: CategoryType | undefined = activeNav === 'all' ? undefined : activeNav;
 
   useEffect(() => {
-    const timer = setTimeout(() => setKeyword(search.trim()), SEARCH_DEBOUNCE_MS);
+    const trimmed = search.trim();
+    if (!trimmed) {
+      setKeyword('');
+      return;
+    }
+    const timer = setTimeout(() => setKeyword(trimmed), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [search]);
 
@@ -103,6 +109,12 @@ export default function HomeScreen() {
     [categories, activeType]
   );
 
+  useEffect(() => {
+    if (categoryId && !visibleCategories.some((c) => c.id === categoryId)) {
+      setCategoryId(undefined);
+    }
+  }, [categoryId, visibleCategories]);
+
   const timelineCategories = useMemo(
     () =>
       categories
@@ -112,8 +124,15 @@ export default function HomeScreen() {
   );
 
   const filteredTasks = useMemo(
-    () => (categoryId ? items.filter((task) => task.category_id === categoryId) : items),
-    [items, categoryId]
+    () =>
+      items.filter((task) => {
+        const taskCats = getTaskCategories(task);
+        if (activeType && !taskCats.some((c) => c.type === activeType)) return false;
+        if (categoryId && !taskCats.some((c) => c.id === categoryId)) return false;
+        if (status && task.status !== status) return false;
+        return true;
+      }),
+    [items, activeType, categoryId, status]
   );
 
   const selectedTask = useMemo(() => {
@@ -168,11 +187,37 @@ export default function HomeScreen() {
     ];
   }, [activeType, visibleCategories]);
 
-  const hasActiveFilter = Boolean(activeType || categoryId || status || keyword);
+  // Filter aktif HANYA menghitung filter yang benar-benar dipilih pengguna (bukan menu navigasi sidebar).
+  const hasActiveFilter = Boolean(categoryId || status || keyword);
+  const missingCategoryForSection = Boolean(activeType && visibleCategories.length === 0);
 
+  const activeFilterSummary = useMemo(() => {
+    const parts: string[] = [];
+    if (categoryId) {
+      const cat = visibleCategories.find((c) => c.id === categoryId);
+      if (cat) parts.push(`kategori "${cat.name}"`);
+    }
+    if (status) {
+      parts.push(`status "${statusInfo[status].label}"`);
+    }
+    if (keyword) {
+      parts.push(`kata kunci "${keyword}"`);
+    }
+    return parts.join(', ');
+  }, [categoryId, visibleCategories, status, keyword]);
+
+  const handleResetFilters = () => {
+    setSearch('');
+    setKeyword('');
+    setCategoryId(undefined);
+    setStatus(undefined);
+  };
+
+  // Saat pindah menu sidebar, reset filter sub-kategori dan status agar tidak terbawa ke menu lain yang kosong.
   const handleSelectNav = (nextNav: NavKey) => {
     setActiveNav(nextNav);
     setCategoryId(undefined);
+    setStatus(undefined);
   };
 
   const handleRefresh = async () => {
@@ -213,7 +258,9 @@ export default function HomeScreen() {
     const result = await dispatch(updateTask({ id: task.id, body: { status: nextStatus } }));
     if (updateTask.fulfilled.match(result)) {
       await applyReminder(result.payload);
-      void loadTasks();
+      if (status && result.payload.status !== status) {
+        void loadTasks();
+      }
     } else {
       showAlert('Gagal Mengubah Status', result.payload ?? 'Status tugas tidak berubah.');
     }
@@ -252,13 +299,16 @@ export default function HomeScreen() {
       })
     );
     if (!updateCategory.fulfilled.match(result)) {
-      showAlert('Gagal Menyimpan', result.payload ?? 'Jadwal timeline tidak tersimpan.');
+      const msg = result.payload ?? 'Jadwal timeline tidak tersimpan.';
+      showAlert('Gagal Menyimpan', msg);
+      throw new Error(msg);
     }
   };
 
   const pageMeta = PAGE_TITLES[activeNav];
   const bentoCardBasis = isWideDesktop ? styles.bentoCol4 : styles.bentoCol2;
   const donePercent = stats.total > 0 ? Math.round((stats.done / stats.total) * 100) : 0;
+  const sectionLabel = activeType ? typeInfo[activeType].label : null;
 
   return (
     <AppLayout
@@ -348,6 +398,22 @@ export default function HomeScreen() {
           </MotionListItem>
         </View>
 
+        {keyword.length > 0 && (
+          <MotionFadeSlide variant="banner">
+            <View style={styles.searchBanner}>
+              <View style={styles.searchBannerLeft}>
+                <Ionicons name="search" size={15} color={colors.navy} />
+                <Text style={styles.searchBannerText} numberOfLines={1}>
+                  Hasil pencarian untuk <Text style={styles.searchBannerQuery}>&quot;{keyword}&quot;</Text>
+                </Text>
+              </View>
+              <Pressable onPress={handleResetFilters} style={styles.searchBannerReset} hitSlop={8}>
+                <Text style={styles.searchBannerResetText}>Reset</Text>
+              </Pressable>
+            </View>
+          </MotionFadeSlide>
+        )}
+
         {error && <ErrorBox message={error} onRetry={loadTasks} />}
         {loading && !refreshing && <ActivityIndicator color={colors.navy} style={styles.spinner} />}
 
@@ -356,6 +422,7 @@ export default function HomeScreen() {
             <TimelineWorkspace
               timelines={timelineCategories}
               tasks={filteredTasks}
+              searchKeyword={keyword}
               isDesktop={isDesktop}
               onEditCalendar={(category) => setCalendarCategory(category)}
               onManageCategories={() => setManaging(true)}
@@ -381,9 +448,14 @@ export default function HomeScreen() {
                         trackBackgroundColor={colors.bg}
                       />
                     ) : (
-                      <Text style={styles.filterEmpty}>
-                        Belum ada {typeInfo[activeType].label.toLowerCase()}. Tambahkan lewat Kelola Kategori.
-                      </Text>
+                      <View style={styles.filterEmptyRow}>
+                        <Text style={styles.filterEmpty}>
+                          Belum ada {typeInfo[activeType].label.toLowerCase()}. Tambahkan lewat Kelola Kategori.
+                        </Text>
+                        <Pressable onPress={() => setManaging(true)} hitSlop={6}>
+                          <Text style={styles.filterEmptyAction}>+ Tambah</Text>
+                        </Pressable>
+                      </View>
                     )}
                   </View>
                 )}
@@ -414,25 +486,67 @@ export default function HomeScreen() {
                       />
                       <Text style={styles.listSectionTitle}>)</Text>
                     </View>
+                    {hasActiveFilter && (
+                      <Pressable onPress={handleResetFilters} hitSlop={8}>
+                        <Text style={styles.resetFilterLink}>Reset Filter</Text>
+                      </Pressable>
+                    )}
                   </View>
 
                   {!loading && !error && filteredTasks.length === 0 ? (
                     <MotionFadeSlide variant="section">
                       <View style={[ui.card, styles.emptyCard]}>
-                        <Ionicons name="clipboard-outline" size={32} color={colors.gold} />
+                        <Ionicons
+                          name={
+                            hasActiveFilter
+                              ? 'search-outline'
+                              : missingCategoryForSection
+                                ? 'folder-open-outline'
+                                : 'clipboard-outline'
+                          }
+                          size={32}
+                          color={colors.gold}
+                        />
                         <Text style={styles.emptyTitle}>
-                          {hasActiveFilter ? 'Tidak ada tugas yang sesuai' : 'Belum ada tugas'}
+                          {hasActiveFilter
+                            ? 'Tidak ada tugas yang sesuai'
+                            : missingCategoryForSection
+                              ? `Belum ada kategori ${sectionLabel}`
+                              : sectionLabel
+                                ? `Belum ada tugas di ${sectionLabel}`
+                                : 'Belum ada tugas'}
                         </Text>
                         <Text style={styles.emptyDesc}>
                           {hasActiveFilter
-                            ? 'Coba ubah filter kategori, status, atau kata kunci pencarian.'
-                            : 'Mulai dengan menambahkan tugas atau program kerja baru.'}
+                            ? `Tidak ditemukan tugas untuk ${activeFilterSummary}. Ubah atau reset filter untuk melihat semua tugas.`
+                            : missingCategoryForSection
+                              ? `Tambahkan kategori ${sectionLabel?.toLowerCase()} terlebih dahulu agar Anda bisa mulai membuat tugas di sini.`
+                              : sectionLabel
+                                ? `Belum ada tugas pada kategori ${sectionLabel}. Mulai dengan menambahkan tugas baru.`
+                                : 'Mulai dengan menambahkan tugas atau program kerja baru.'}
                         </Text>
-                        {!hasActiveFilter && (
-                          <View style={styles.emptyBtn}>
-                            <Button title="Tambah Tugas" color={colors.crimson} onPress={() => router.push('/create')} />
-                          </View>
-                        )}
+                        <View style={styles.emptyBtn}>
+                          {hasActiveFilter ? (
+                            <Button
+                              title="Reset Pencarian & Filter"
+                              variant="outline"
+                              color={colors.navy}
+                              onPress={handleResetFilters}
+                            />
+                          ) : missingCategoryForSection ? (
+                            <Button
+                              title={`Tambah ${sectionLabel}`}
+                              color={colors.gold}
+                              onPress={() => setManaging(true)}
+                            />
+                          ) : (
+                            <Button
+                              title="Tambah Tugas"
+                              color={colors.crimson}
+                              onPress={() => router.push('/create')}
+                            />
+                          )}
+                        </View>
                       </View>
                     </MotionFadeSlide>
                   ) : (
@@ -440,6 +554,7 @@ export default function HomeScreen() {
                       <MotionListItem key={task.id} index={index}>
                         <TaskCard
                           task={task}
+                          activeType={activeType}
                           selected={isDesktop && selectedTask?.id === task.id}
                           onPress={() => handlePressTask(task)}
                           onToggleDone={(item) => void handleToggleDone(item)}
@@ -453,6 +568,7 @@ export default function HomeScreen() {
                   <View style={styles.detailPaneDesktop}>
                     <TaskDetailPanel
                       task={selectedTask}
+                      activeType={activeType}
                       busy={busyDetail}
                       onToggleDone={(task) => void handleToggleDone(task)}
                       onEdit={(task) => router.push({ pathname: '/task/edit/[id]', params: { id: String(task.id) } })}
@@ -499,9 +615,9 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   contentDesktop: {
-    padding: 24,
+    padding: 20,
     paddingBottom: 48,
-    gap: 20,
+    gap: 18,
   },
   navContentWrap: {
     gap: 16,
@@ -552,6 +668,43 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.muted,
   },
+  searchBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: colors.goldSoft,
+    borderWidth: 1,
+    borderColor: colors.gold,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  searchBannerLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  searchBannerText: {
+    flex: 1,
+    fontSize: 13,
+    color: colors.navy,
+  },
+  searchBannerQuery: {
+    fontWeight: '800',
+  },
+  searchBannerReset: {
+    backgroundColor: colors.navy,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  searchBannerResetText: {
+    color: colors.textLight,
+    fontSize: 12,
+    fontWeight: '700',
+  },
   spinner: {
     marginVertical: 8,
   },
@@ -566,10 +719,23 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.navy,
   },
+  filterEmptyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
   filterEmpty: {
     fontSize: 13,
     color: colors.muted,
     fontStyle: 'italic',
+    flexShrink: 1,
+  },
+  filterEmptyAction: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.navy,
   },
   workspace: {
     gap: 16,
@@ -577,17 +743,18 @@ const styles = StyleSheet.create({
   workspaceDesktop: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 20,
+    gap: 18,
   },
   listPane: {
     flex: 1,
+    minWidth: 0,
   },
   listPaneDesktop: {
-    flex: 0.6,
+    flex: 0.58,
     minWidth: 0,
   },
   detailPaneDesktop: {
-    flex: 0.4,
+    flex: 0.42,
     minWidth: 0,
   },
   listHeaderRow: {
@@ -605,6 +772,11 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: colors.navy,
   },
+  resetFilterLink: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.crimson,
+  },
   emptyCard: {
     alignItems: 'center',
     paddingVertical: 32,
@@ -616,6 +788,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: colors.navy,
     marginTop: 4,
+    textAlign: 'center',
   },
   emptyDesc: {
     fontSize: 13,

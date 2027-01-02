@@ -1,9 +1,9 @@
 import React, { useEffect } from 'react';
 import {
+  GestureResponderEvent,
   Pressable,
   StyleProp,
   StyleSheet,
-  Text,
   TextStyle,
   View,
   ViewStyle,
@@ -40,6 +40,7 @@ export interface AnimatedCheckboxProps {
 /**
  * AnimatedCheckbox (Spring)
  * Checkbox/toggle taktil untuk menandai status tugas selesai.
+ * Menghentikan propagasi klik agar tidak memicu onPress pada kartu induk (Web & Mobile).
  */
 export function AnimatedCheckbox({
   checked,
@@ -97,6 +98,15 @@ export function AnimatedCheckbox({
     opacity: 1 - progress.value * 0.4,
   }));
 
+  const handlePressIn = (event: GestureResponderEvent) => {
+    event.stopPropagation?.();
+  };
+
+  const handlePress = (event: GestureResponderEvent) => {
+    event.stopPropagation?.();
+    onToggle();
+  };
+
   const radius = Math.round(size * 0.3);
 
   return (
@@ -105,7 +115,8 @@ export function AnimatedCheckbox({
       accessibilityLabel={accessibilityLabel ?? label ?? 'Tandai tugas selesai'}
       accessibilityState={{ checked, disabled }}
       disabled={disabled}
-      onPress={onToggle}
+      onPressIn={handlePressIn}
+      onPress={handlePress}
       hitSlop={8}
       style={[styles.container, disabled && styles.disabled, style]}
     >

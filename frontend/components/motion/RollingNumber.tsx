@@ -91,7 +91,7 @@ export function RollingNumber({
 }: RollingNumberProps) {
   const { reducedMotion } = useMotionConfig();
   const safeValue = Number.isFinite(value) ? Math.round(value) : 0;
-  const computedLineHeight = lineHeight ?? Math.round(fontSize * 1.28);
+  const computedLineHeight = lineHeight ?? Math.ceil(fontSize * 1.3);
   const formatted = `${prefix}${safeValue}${suffix}`;
 
   if (reducedMotion) {
@@ -136,7 +136,6 @@ export function RollingNumber({
           );
         }
 
-        // Key dari kanan ke kiri menjaga kestabilan slot digit saat berubah 9 -> 10
         const slotFromRight = chars.length - idx;
         return (
           <RollingDigit
@@ -168,5 +167,7 @@ const styles = StyleSheet.create({
   digitText: {
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
 });

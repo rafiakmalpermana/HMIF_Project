@@ -1,5 +1,5 @@
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
-import { createElement } from 'react';
+import { createElement, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { formatDay, formatTime } from '../date';
 import { colors } from '../theme';
@@ -19,6 +19,8 @@ export default function DateTimeField({
   value: Date;
   onChange: (date: Date) => void;
 }) {
+  const [focused, setFocused] = useState(false);
+
   if (Platform.OS === 'web') {
     return (
       <View style={ui.field}>
@@ -26,6 +28,8 @@ export default function DateTimeField({
         {createElement('input', {
           type: 'datetime-local',
           value: toLocalInputValue(value),
+          onFocus: () => setFocused(true),
+          onBlur: () => setFocused(false),
           onChange: (event: { target: { value: string } }) => {
             const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(event.target.value);
             if (!match) return;
@@ -36,11 +40,14 @@ export default function DateTimeField({
             width: '100%',
             padding: '10px 12px',
             borderRadius: 10,
-            border: `1px solid ${colors.border}`,
-            backgroundColor: '#FFF',
+            border: `1px solid ${focused ? colors.gold : colors.border}`,
+            backgroundColor: focused ? '#FFFFFF' : '#FAFAFA',
             color: colors.text,
             fontSize: 15,
             boxSizing: 'border-box',
+            outline: 'none',
+            boxShadow: focused ? '0 0 0 3px rgba(169, 134, 67, 0.2)' : 'none',
+            transition: 'border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease',
           },
         })}
       </View>

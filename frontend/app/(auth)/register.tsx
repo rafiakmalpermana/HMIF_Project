@@ -16,7 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { MorphButton, MotionFadeSlide, MotionListItem } from '../../components/motion';
 import type { MorphButtonState } from '../../components/motion';
-import { MOTION_DURATION } from '../../constants/motion';
+import { MOTION_DURATION, useSafeTimeout } from '../../constants/motion';
 import { api, errorMessage } from '../../src/api';
 import BrandHeader from '../../src/components/BrandHeader';
 import { ErrorBox, Field } from '../../src/components/ui';
@@ -36,6 +36,7 @@ export default function RegisterScreen() {
   const [form, setForm] = useState({ name: '', nim: '', email: '', password: '' });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitState, setSubmitState] = useState<MorphButtonState>('idle');
+  const { schedule } = useSafeTimeout();
 
   const set = (key: keyof typeof form) => (value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -45,7 +46,7 @@ export default function RegisterScreen() {
   const flashError = (message: string) => {
     setErrorMsg(message);
     setSubmitState('error');
-    setTimeout(() => setSubmitState('idle'), 900);
+    schedule(() => setSubmitState('idle'), 900);
   };
 
   const submit = async () => {
@@ -63,7 +64,7 @@ export default function RegisterScreen() {
     try {
       await api.register({ ...form, email: form.email.trim() });
       setSubmitState('success');
-      setTimeout(() => {
+      schedule(() => {
         showAlert('Pendaftaran Berhasil', 'Akun berhasil dibuat. Silakan masuk.');
         router.replace({ pathname: '/login', params: { email: form.email.trim() } });
       }, MOTION_DURATION.successHold);

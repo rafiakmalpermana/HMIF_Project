@@ -17,7 +17,9 @@ CREATE TABLE IF NOT EXISTS categories (
   user_id    INT UNSIGNED NOT NULL,
   name       VARCHAR(100) NOT NULL,
   type       ENUM('departemen','divisi','program_kerja','timeline_proker') NOT NULL,
-  color_hex  VARCHAR(10) NOT NULL DEFAULT '#2B6CB0',
+  color_hex  VARCHAR(10) NOT NULL DEFAULT '#0E213D',
+  start_date DATE NULL,
+  end_date   DATE NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_categories_user (user_id),
@@ -27,7 +29,7 @@ CREATE TABLE IF NOT EXISTS categories (
 CREATE TABLE IF NOT EXISTS tasks (
   id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id     INT UNSIGNED NOT NULL,
-  category_id INT UNSIGNED NOT NULL,
+  category_id INT UNSIGNED NULL,
   title       VARCHAR(150) NOT NULL,
   description TEXT NULL,
   deadline    DATETIME NOT NULL,
@@ -39,18 +41,14 @@ CREATE TABLE IF NOT EXISTS tasks (
   updated_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_tasks_user_deadline (user_id, deadline),
   CONSTRAINT fk_tasks_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  CONSTRAINT fk_tasks_category FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE
+  CONSTRAINT fk_tasks_category FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
-CREATE TABLE IF NOT EXISTS categories (
-  id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id    INT UNSIGNED NOT NULL,
-  name       VARCHAR(100) NOT NULL,
-  type       ENUM('departemen','divisi','program_kerja','timeline_proker') NOT NULL,
-  color_hex  VARCHAR(10) NOT NULL DEFAULT '#2B6CB0',
-  start_date DATE NULL,
-  end_date   DATE NULL,
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  INDEX idx_categories_user (user_id),
-  CONSTRAINT fk_categories_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+
+CREATE TABLE IF NOT EXISTS task_categories (
+  task_id     INT UNSIGNED NOT NULL,
+  category_id INT UNSIGNED NOT NULL,
+  PRIMARY KEY (task_id, category_id),
+  INDEX idx_task_categories_category_id (category_id),
+  CONSTRAINT fk_task_categories_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+  CONSTRAINT fk_task_categories_category FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;

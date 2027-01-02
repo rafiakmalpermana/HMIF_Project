@@ -16,7 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { MorphButton, MotionFadeSlide, MotionListItem } from '../../components/motion';
 import type { MorphButtonState } from '../../components/motion';
-import { MOTION_DURATION } from '../../constants/motion';
+import { MOTION_DURATION, useSafeTimeout } from '../../constants/motion';
 import BrandHeader from '../../src/components/BrandHeader';
 import { ErrorBox, Field } from '../../src/components/ui';
 import { login } from '../../src/store/authSlice';
@@ -40,6 +40,7 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitState, setSubmitState] = useState<MorphButtonState>('idle');
+  const { schedule } = useSafeTimeout();
 
   useEffect(() => {
     if (loading) setSubmitState('loading');
@@ -48,7 +49,7 @@ export default function LoginScreen() {
   const flashError = (message: string) => {
     setErrorMsg(message);
     setSubmitState('error');
-    setTimeout(() => setSubmitState('idle'), 900);
+    schedule(() => setSubmitState('idle'), 900);
   };
 
   const submit = async () => {
@@ -62,7 +63,7 @@ export default function LoginScreen() {
     const result = await dispatch(login({ email: email.trim(), password }));
     if (login.fulfilled.match(result)) {
       setSubmitState('success');
-      setTimeout(() => setSubmitState('idle'), MOTION_DURATION.successHold);
+      schedule(() => setSubmitState('idle'), MOTION_DURATION.successHold);
     } else {
       flashError(result.payload ?? 'Gagal masuk. Silakan coba lagi.');
     }

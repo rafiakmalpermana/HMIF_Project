@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutChangeEvent,
   Pressable,
@@ -46,6 +46,7 @@ interface TabMeasure {
 /**
  * AnimatedCategoryTabs (Ease-out 200ms)
  * Filter tab kategori dengan indikator aktif yang meluncur halus antar pilihan.
+ * Membersihkan cache ukuran lama ketika daftar tab berubah agar posisi selalu presisi.
  */
 export function AnimatedCategoryTabs({
   items,
@@ -65,9 +66,31 @@ export function AnimatedCategoryTabs({
   const indicatorWidth = useSharedValue(0);
   const indicatorOpacity = useSharedValue(0);
 
+  const itemSignature = useMemo(() => items.map((item) => item.id).join('|'), [items]);
+
+  // Bersihkan ukuran tab yang sudah tidak ada ketika daftar kategori berubah
+  useEffect(() => {
+    const validIds = new Set(items.map((item) => item.id));
+    setMeasures((prev) => {
+      let changed = false;
+      const next: Record<string, TabMeasure> = {};
+      Object.keys(prev).forEach((key) => {
+        if (validIds.has(key)) {
+          next[key] = prev[key];
+        } else {
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [itemSignature, items]);
+
   useEffect(() => {
     const target = measures[activeId];
-    if (!target) return;
+    if (!target) {
+      indicatorOpacity.value = 0;
+      return;
+    }
 
     if (!initializedRef.current || reducedMotion) {
       indicatorX.value = target.x;
@@ -99,9 +122,10 @@ export function AnimatedCategoryTabs({
 
   const handleTabLayout = (id: string) => (event: LayoutChangeEvent) => {
     const { x, width } = event.nativeEvent.layout;
+    if (width <= 0) return;
     setMeasures((prev) => {
       const existing = prev[id];
-      if (existing && existing.x === x && existing.width === width) {
+      if (existing && Math.abs(existing.x - x) < 0.5 && Math.abs(existing.width - width) < 0.5) {
         return prev;
       }
       return { ...prev, [id]: { x, width } };

@@ -7,12 +7,13 @@ import type { MorphButtonState } from '../../components/motion';
 import { MOTION_DURATION } from '../../constants/motion';
 import { formatDateTime, fromApiDate } from '../date';
 import { colors, priorityInfo, statusInfo, typeInfo } from '../theme';
-import type { Task } from '../types';
+import { getTaskCategories, type CategoryType, type Task } from '../types';
 import AuthImage from './AuthImage';
 import { Badge, Button, ui } from './ui';
 
 export default function TaskDetailPanel({
   task,
+  activeType,
   busy = false,
   onToggleDone,
   onEdit,
@@ -21,6 +22,7 @@ export default function TaskDetailPanel({
   onCreateTask,
 }: {
   task: Task | null;
+  activeType?: CategoryType;
   busy?: boolean;
   onToggleDone: (task: Task) => void;
   onEdit: (task: Task) => void;
@@ -82,7 +84,10 @@ export default function TaskDetailPanel({
     );
   }
 
-  const type = typeInfo[task.category_type] ?? typeInfo.departemen;
+  const taskCategories = getTaskCategories(task);
+  const accentCategory =
+    (activeType ? taskCategories.find((c) => c.type === activeType) : undefined) ?? taskCategories[0];
+  const type = typeInfo[accentCategory?.type ?? task.category_type] ?? typeInfo.departemen;
   const priority = priorityInfo[task.priority];
   const status = statusInfo[task.status];
   const done = task.status === 'done';
@@ -108,7 +113,11 @@ export default function TaskDetailPanel({
         </View>
 
         <View style={ui.row}>
-          <Badge label={`${type.label}: ${task.category_name}`} color={type.color} bg={type.bg} />
+          {taskCategories.map((cat) => {
+            const info = typeInfo[cat.type] ?? typeInfo.departemen;
+            const prefix = cat.type === 'timeline_proker' ? 'Timeline' : info.label;
+            return <Badge key={cat.id} label={`${prefix}: ${cat.name}`} color={info.color} bg={info.bg} />;
+          })}
           <Badge label={`Prioritas ${priority.label}`} color={priority.color} />
           <Badge label={status.label} color={status.color} />
         </View>

@@ -5,18 +5,20 @@ import { AnimatedCheckbox } from '../../components/motion';
 import { SPRING_SNAPPY, useMotionConfig } from '../../constants/motion';
 import { formatDateTime, fromApiDate } from '../date';
 import { colors, priorityInfo, statusInfo, typeInfo } from '../theme';
-import type { Task } from '../types';
+import { getTaskCategories, type CategoryType, type Task } from '../types';
 import { Badge, ui } from './ui';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export default function TaskCard({
   task,
+  activeType,
   selected = false,
   onPress,
   onToggleDone,
 }: {
   task: Task;
+  activeType?: CategoryType;
   selected?: boolean;
   onPress: () => void;
   onToggleDone?: (task: Task) => void;
@@ -25,7 +27,11 @@ export default function TaskCard({
   const pressScale = useSharedValue(1);
   const pressOpacity = useSharedValue(1);
 
-  const type = typeInfo[task.category_type] ?? typeInfo.departemen;
+  const taskCategories = getTaskCategories(task);
+  const accentCategory =
+    (activeType ? taskCategories.find((c) => c.type === activeType) : undefined) ?? taskCategories[0];
+  const accentInfo = typeInfo[accentCategory?.type ?? task.category_type] ?? typeInfo.departemen;
+
   const priority = priorityInfo[task.priority];
   const status = statusInfo[task.status];
   const done = task.status === 'done';
@@ -54,7 +60,7 @@ export default function TaskCard({
       style={[
         ui.card,
         styles.card,
-        { borderLeftColor: type.color },
+        { borderLeftColor: accentInfo.color },
         selected && styles.selectedCard,
         animatedCardStyle,
       ]}
@@ -85,7 +91,11 @@ export default function TaskCard({
       </View>
 
       <View style={ui.row}>
-        <Badge label={`${type.label}: ${task.category_name}`} color={type.color} bg={type.bg} />
+        {taskCategories.map((cat) => {
+          const info = typeInfo[cat.type] ?? typeInfo.departemen;
+          const prefix = cat.type === 'timeline_proker' ? 'Timeline' : info.label;
+          return <Badge key={cat.id} label={`${prefix}: ${cat.name}`} color={info.color} bg={info.bg} />;
+        })}
         <Badge label={`Prioritas ${priority.label}`} color={priority.color} />
         <Badge label={status.label} color={status.color} />
       </View>

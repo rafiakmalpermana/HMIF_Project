@@ -1,24 +1,30 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
+import { useSafeTimeout } from '../../../../constants/motion';
 import { api, errorMessage } from '../../../../src/api';
 import TaskForm from '../../../../src/components/TaskForm';
 import { ErrorBox, ui } from '../../../../src/components/ui';
 import { showAlert } from '../../../../src/dialog';
 import { applyReminder } from '../../../../src/notifications';
 import { useAppDispatch } from '../../../../src/store/hooks';
-import { updateTask } from '../../../../src/store/taskSlice';
+import { syncTask, updateTask } from '../../../../src/store/taskSlice';
 import { colors } from '../../../../src/theme';
 import type { PickedPhoto, Task, TaskInput } from '../../../../src/types';
 
 export default function EditTaskScreen() {
   const id = Number(useLocalSearchParams<{ id: string }>().id);
   const dispatch = useAppDispatch();
+  const { schedule } = useSafeTimeout();
   const [task, setTask] = useState<Task | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (!Number.isInteger(id) || id <= 0) {
+      setError('ID tugas tidak valid.');
+      return;
+    }
     setError(null);
     api.task(id).then(setTask, (e) => setError(errorMessage(e)));
   }, [id, attempt]);
@@ -46,13 +52,14 @@ export default function EditTaskScreen() {
     if (!(await applyReminder(result.payload))) problems.push('Pengingat gagal dijadwalkan.');
     if (photo) {
       try {
-        await api.uploadPhoto(id, photo);
+        const withPhoto = await api.uploadPhoto(id, photo);
+        dispatch(syncTask(withPhoto));
       } catch (e) {
         problems.push(`Foto gagal diunggah: ${errorMessage(e)}`);
       }
     }
 
-    setTimeout(() => {
+    schedule(() => {
       if (router.canGoBack()) router.back();
       else router.replace('/');
       if (problems.length) showAlert('Perubahan tersimpan dengan catatan', problems.join('\n'));

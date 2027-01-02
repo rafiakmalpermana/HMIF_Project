@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { MorphButton, MotionFadeSlide } from '../../components/motion';
 import type { MorphButtonState } from '../../components/motion';
-import { MOTION_DURATION } from '../../constants/motion';
+import { MOTION_DURATION, useSafeTimeout } from '../../constants/motion';
 import { formatDateTime, fromApiDate, toApiDate } from '../date';
 import { showAlert } from '../dialog';
 import { pickPhoto } from '../media';
@@ -11,7 +11,15 @@ import { ensureNotificationPermission } from '../notifications';
 import { fetchCategories } from '../store/categorySlice';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { CATEGORY_TYPE_ORDER, colors, priorityInfo, statusInfo, typeInfo } from '../theme';
-import type { PickedPhoto, Priority, Status, Task, TaskInput } from '../types';
+import {
+  getTaskCategories,
+  type CategoryType,
+  type PickedPhoto,
+  type Priority,
+  type Status,
+  type Task,
+  type TaskInput,
+} from '../types';
 import AuthImage from './AuthImage';
 import CategoryModal from './CategoryModal';
 import DateTimeField from './DateTimeField';
@@ -31,6 +39,17 @@ function tomorrow() {
   return date;
 }
 
+function buildInitialSelection(task?: Task): Partial<Record<CategoryType, number>> {
+  if (!task) return {};
+  const map: Partial<Record<CategoryType, number>> = {};
+  for (const cat of getTaskCategories(task)) {
+    if (map[cat.type] === undefined) {
+      map[cat.type] = cat.id;
+    }
+  }
+  return map;
+}
+
 export default function TaskForm({
   task,
   submitLabel,
@@ -44,7 +63,9 @@ export default function TaskForm({
   const { items: categories, error: categoryError } = useAppSelector((state) => state.categories);
 
   const [title, setTitle] = useState(task?.title ?? '');
-  const [categoryId, setCategoryId] = useState<number | null>(task?.category_id ?? null);
+  const [selectedByType, setSelectedByType] = useState<Partial<Record<CategoryType, number>>>(() =>
+    buildInitialSelection(task)
+  );
   const [deadline, setDeadline] = useState(() => (task ? fromApiDate(task.deadline) : tomorrow()));
   const [priority, setPriority] = useState<Priority>(task?.priority ?? 'medium');
   const [status, setStatus] = useState<Status>(task?.status ?? 'todo');
@@ -57,12 +78,37 @@ export default function TaskForm({
   );
   const [submitState, setSubmitState] = useState<MorphButtonState>('idle');
   const [managing, setManaging] = useState(false);
+  const { schedule } = useSafeTimeout();
 
   const reminder = offset === null ? customReminder : new Date(deadline.getTime() - offset * 60_000);
 
   useEffect(() => {
     void dispatch(fetchCategories());
   }, [dispatch]);
+
+  const selectedCategoryIds = useMemo(() => {
+    const validIds = new Set(categories.map((c) => c.id));
+    const ordered: number[] = [];
+    for (const type of CATEGORY_TYPE_ORDER) {
+      const pickedId = selectedByType[type];
+      if (pickedId !== undefined && validIds.has(pickedId)) {
+        ordered.push(pickedId);
+      }
+    }
+    return ordered;
+  }, [selectedByType, categories]);
+
+  const toggleCategory = (type: CategoryType, id: number) => {
+    setSelectedByType((prev) => {
+      const next = { ...prev };
+      if (next[type] === id) {
+        delete next[type];
+      } else {
+        next[type] = id;
+      }
+      return next;
+    });
+  };
 
   const toggleReminder = async (value: boolean) => {
     if (value && !(await ensureNotificationPermission())) return;
@@ -71,7 +117,7 @@ export default function TaskForm({
 
   const flashErrorState = () => {
     setSubmitState('error');
-    setTimeout(() => setSubmitState('idle'), 900);
+    schedule(() => setSubmitState('idle'), 900);
   };
 
   const submit = async () => {
@@ -79,9 +125,9 @@ export default function TaskForm({
       flashErrorState();
       return showAlert('Judul Kosong', 'Isi judul tugas.');
     }
-    if (!categories.some((c) => c.id === categoryId)) {
+    if (selectedCategoryIds.length === 0) {
       flashErrorState();
-      return showAlert('Kategori Kosong', 'Pilih kategori tugas.');
+      return showAlert('Kategori Kosong', 'Pilih minimal satu kategori tugas.');
     }
 
     const reminderAt = remind && status !== 'done' ? toApiDate(reminder) : null;
@@ -101,7 +147,8 @@ export default function TaskForm({
       await onSubmit(
         {
           title: title.trim(),
-          category_id: categoryId!,
+          category_id: selectedCategoryIds[0],
+          category_ids: selectedCategoryIds,
           deadline: toApiDate(deadline),
           priority,
           status,
@@ -111,7 +158,7 @@ export default function TaskForm({
         photo
       );
       setSubmitState('success');
-      setTimeout(() => setSubmitState('idle'), MOTION_DURATION.successHold);
+      schedule(() => setSubmitState('idle'), MOTION_DURATION.successHold);
     } catch {
       flashErrorState();
     }
@@ -134,25 +181,41 @@ export default function TaskForm({
             maxLength={150}
           />
 
-          <Text style={ui.label}>Kategori</Text>
+          <View style={styles.categoryHeaderRow}>
+            <Text style={ui.label}>Kategori</Text>
+            <View style={styles.selectedPill}>
+              <Text style={styles.selectedPillText}>
+                {selectedCategoryIds.length}/{CATEGORY_TYPE_ORDER.length} terhubung
+              </Text>
+            </View>
+          </View>
+          <Text style={styles.categoryHint}>
+            Pilih satu atau lebih kategori (maks. 1 per jenis) agar tugas otomatis tersinkron ke Departemen, Divisi,
+            Program Kerja, dan Timeline. Tap ulang chip aktif untuk membatalkan.
+          </Text>
+
           {categoryError && <ErrorBox message={categoryError} onRetry={() => void dispatch(fetchCategories())} />}
           {categories.length === 0 && !categoryError && (
             <Text style={styles.hint}>Belum ada kategori. Tambahkan lewat tombol di bawah.</Text>
           )}
           {CATEGORY_TYPE_ORDER.map((type) => {
             const list = categories.filter((c) => c.type === type);
+            const hasSelection = selectedByType[type] !== undefined && list.some((c) => c.id === selectedByType[type]);
             return (
               list.length > 0 && (
                 <View key={type} style={styles.group}>
-                  <Text style={[styles.groupLabel, { color: typeInfo[type].color }]}>{typeInfo[type].label}</Text>
+                  <View style={styles.groupHeaderRow}>
+                    <Text style={[styles.groupLabel, { color: typeInfo[type].color }]}>{typeInfo[type].label}</Text>
+                    {hasSelection && <Text style={styles.groupPickedTag}>Terpilih</Text>}
+                  </View>
                   <View style={ui.row}>
                     {list.map((c) => (
                       <Chip
                         key={c.id}
                         label={c.name}
                         color={typeInfo[type].color}
-                        active={categoryId === c.id}
-                        onPress={() => setCategoryId(c.id)}
+                        active={selectedByType[type] === c.id}
+                        onPress={() => toggleCategory(type, c.id)}
                       />
                     ))}
                   </View>
@@ -283,18 +346,66 @@ export default function TaskForm({
       <CategoryModal
         visible={managing}
         onClose={() => setManaging(false)}
-        onAdded={(created) => setCategoryId(created.id)}
-        onDeleted={(deletedId) => {
-          if (categoryId === deletedId) setCategoryId(null);
-        }}
+        onAdded={(created) =>
+          setSelectedByType((prev) => ({
+            ...prev,
+            [created.type]: created.id,
+          }))
+        }
+        onDeleted={(deletedId) =>
+          setSelectedByType((prev) => {
+            const next = { ...prev };
+            for (const key of CATEGORY_TYPE_ORDER) {
+              if (next[key] === deletedId) delete next[key];
+            }
+            return next;
+          })
+        }
       />
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
+  categoryHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  selectedPill: {
+    backgroundColor: colors.goldSoft,
+    borderWidth: 1,
+    borderColor: colors.gold,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    marginBottom: 6,
+  },
+  selectedPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.navy,
+  },
+  categoryHint: {
+    fontSize: 12,
+    color: colors.muted,
+    lineHeight: 18,
+    marginBottom: 10,
+  },
   group: { marginBottom: 10 },
-  groupLabel: { fontWeight: '700', marginBottom: 6 },
+  groupHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  groupLabel: { fontWeight: '700' },
+  groupPickedTag: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#2F6F4E',
+  },
   block: { marginBottom: 16, gap: 8 },
   preview: { width: '100%', height: 240, borderRadius: 12, backgroundColor: colors.border },
   photoButtons: { flexDirection: 'row', gap: 8 },

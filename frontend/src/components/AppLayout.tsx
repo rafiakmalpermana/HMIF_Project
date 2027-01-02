@@ -1,13 +1,24 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
-import type { ComponentProps, ReactNode } from 'react';
-import { Image, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { type ComponentProps, type ComponentRef, type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  Image,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  type TextStyle,
+  useWindowDimensions,
+  View,
+  type ViewStyle,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
 import { SPRING_SNAPPY, useMotionConfig } from '../../constants/motion';
-
 import { ELEVARE_LOGO_BASE64, HMIF_LOGO_BASE64 } from '../brandLogos';
 import { colors, gradients } from '../theme';
 import type { CategoryType } from '../types';
@@ -46,6 +57,30 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+const WEB_NO_OUTLINE =
+  Platform.OS === 'web'
+    ? ({ outlineStyle: 'none', outlineWidth: 0, boxShadow: 'none' } as unknown as TextStyle)
+    : null;
+const WEB_SEARCH_RING_DESKTOP =
+  Platform.OS === 'web'
+    ? ({
+        boxShadow: '0 0 0 3px rgba(169, 134, 67, 0.24)',
+        transition: 'border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease',
+      } as unknown as ViewStyle)
+    : null;
+const WEB_SEARCH_RING_IDLE =
+  Platform.OS === 'web'
+    ? ({
+        transition: 'border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease',
+      } as unknown as ViewStyle)
+    : null;
+const WEB_SEARCH_RING_MOBILE =
+  Platform.OS === 'web'
+    ? ({
+        boxShadow: '0 0 0 3px rgba(246, 236, 216, 0.38)',
+        transition: 'border-color 160ms ease, box-shadow 160ms ease',
+      } as unknown as ViewStyle)
+    : null;
 
 const isDataUri = (value: string) => value.trim().startsWith('data:image/');
 
@@ -85,13 +120,19 @@ export default function AppLayout({
 }) {
   const { width } = useWindowDimensions();
   const isDesktop = width >= 768;
+  const isCompactDesktop = width >= 768 && width < 1120;
   const { reducedMotion } = useMotionConfig();
+
+  const searchInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
+
   const ctaScale = useSharedValue(1);
   const ctaOpacity = useSharedValue(1);
   const ctaAnimStyle = useAnimatedStyle(() => ({
     opacity: ctaOpacity.value,
     transform: [{ scale: ctaScale.value }],
   }));
+
   const onCtaIn = () => {
     ctaOpacity.value = withTiming(0.86, { duration: 80 });
     ctaScale.value = reducedMotion ? withTiming(0.97, { duration: 80 }) : withSpring(0.94, SPRING_SNAPPY);
@@ -100,6 +141,48 @@ export default function AppLayout({
     ctaOpacity.value = withTiming(1, { duration: 110 });
     ctaScale.value = reducedMotion ? withTiming(1, { duration: 80 }) : withSpring(1, SPRING_SNAPPY);
   };
+
+  // Shortcut keyboard di Web: Ctrl+K / '/' untuk fokus search, Escape untuk bersihkan / lepas fokus
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      const isEditable =
+        tag === 'input' || tag === 'textarea' || tag === 'select' || Boolean(target?.isContentEditable);
+
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      if (event.key === '/' && !isEditable) {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      if (event.key === 'Escape' && isSearchFocused) {
+        event.preventDefault();
+        if (search.length > 0) {
+          onChangeSearch('');
+        } else {
+          searchInputRef.current?.blur();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isSearchFocused, search, onChangeSearch]);
+
+  const handleClearSearch = () => {
+    onChangeSearch('');
+    searchInputRef.current?.focus();
+  };
+
   const hasHmif = isDataUri(HMIF_LOGO_BASE64);
   const hasElevare = isDataUri(ELEVARE_LOGO_BASE64);
 
@@ -108,7 +191,7 @@ export default function AppLayout({
       <View style={styles.desktopRoot}>
         <StatusBar style="dark" />
 
-        <View style={styles.sidebar}>
+        <View style={[styles.sidebar, isCompactDesktop && styles.sidebarCompact]}>
           <View style={styles.sidebarBrand}>
             <View style={styles.sidebarLogoRow}>
               {hasHmif ? (
@@ -129,7 +212,7 @@ export default function AppLayout({
 
           <View style={styles.sidebarGoldDivider} />
 
-          <View style={styles.navList}>
+          <ScrollView style={styles.navScroll} contentContainerStyle={styles.navList} showsVerticalScrollIndicator={false}>
             <Text style={styles.navGroupLabel}>MENU UTAMA</Text>
             {NAV_ITEMS.map((item) => {
               const active = activeNav === item.key;
@@ -154,7 +237,7 @@ export default function AppLayout({
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
 
           <View style={styles.sidebarFooter}>
             <Pressable
@@ -176,7 +259,7 @@ export default function AppLayout({
         </View>
 
         <View style={styles.desktopMain}>
-          <View style={styles.topbar}>
+          <View style={[styles.topbar, isCompactDesktop && styles.topbarCompact]}>
             <View style={styles.topbarTitleBox}>
               <Text style={styles.topbarTitle} numberOfLines={1}>
                 {title}
@@ -188,21 +271,49 @@ export default function AppLayout({
               ) : null}
             </View>
 
-            <View style={styles.topbarSearchWrap}>
-              <Ionicons name="search-outline" size={17} color={colors.muted} />
+            <Pressable
+              accessible={false}
+              onPress={() => searchInputRef.current?.focus()}
+              style={[
+                styles.topbarSearchWrap,
+                WEB_SEARCH_RING_IDLE,
+                isSearchFocused && styles.topbarSearchWrapFocused,
+                isSearchFocused && WEB_SEARCH_RING_DESKTOP,
+              ]}
+            >
+              <Ionicons
+                name="search-outline"
+                size={17}
+                color={isSearchFocused || search.length > 0 ? colors.navy : colors.muted}
+              />
               <TextInput
-                style={styles.topbarSearchInput}
+                ref={searchInputRef}
+                accessibilityLabel="Cari tugas atau program kerja"
+                style={[styles.topbarSearchInput, WEB_NO_OUTLINE]}
                 placeholder="Cari tugas atau program kerja..."
                 placeholderTextColor="#8B919A"
                 value={search}
                 onChangeText={onChangeSearch}
+                onFocus={() => setIsSearchFocused(true)}
+                onBlur={() => setIsSearchFocused(false)}
+                returnKeyType="search"
               />
-              {search.length > 0 && (
-                <Pressable onPress={() => onChangeSearch('')} hitSlop={8}>
-                  <Ionicons name="close-circle" size={17} color={colors.muted} />
+              {search.length > 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Hapus pencarian"
+                  onPress={handleClearSearch}
+                  hitSlop={8}
+                  style={styles.clearSearchBtn}
+                >
+                  <Ionicons name="close-circle" size={18} color={colors.muted} />
                 </Pressable>
-              )}
-            </View>
+              ) : Platform.OS === 'web' && !isSearchFocused ? (
+                <View style={styles.shortcutBadge}>
+                  <Text style={styles.shortcutBadgeText}>Ctrl K</Text>
+                </View>
+              ) : null}
+            </Pressable>
 
             <AnimatedPressable
               onPress={onCreateTask}
@@ -218,14 +329,16 @@ export default function AppLayout({
               <View style={styles.userAvatar}>
                 <Text style={styles.userAvatarText}>{getInitials(userName)}</Text>
               </View>
-              <View style={styles.userMeta}>
-                <Text style={styles.userName} numberOfLines={1}>
-                  {userName}
-                </Text>
-                <Text style={styles.userRole} numberOfLines={1}>
-                  {userNim ? `NIM ${userNim}` : 'Pengurus HMIF'}
-                </Text>
-              </View>
+              {!isCompactDesktop && (
+                <View style={styles.userMeta}>
+                  <Text style={styles.userName} numberOfLines={1}>
+                    {userName}
+                  </Text>
+                  <Text style={styles.userRole} numberOfLines={1}>
+                    {userNim ? `NIM ${userNim}` : 'Pengurus HMIF'}
+                  </Text>
+                </View>
+              )}
             </View>
           </View>
 
@@ -274,21 +387,45 @@ export default function AppLayout({
               </View>
             </View>
 
-            <View style={styles.mobileSearchWrap}>
-              <Ionicons name="search-outline" size={16} color={colors.muted} />
+            <Pressable
+              accessible={false}
+              onPress={() => searchInputRef.current?.focus()}
+              style={[
+                styles.mobileSearchWrap,
+                WEB_SEARCH_RING_IDLE,
+                isSearchFocused && styles.mobileSearchWrapFocused,
+                isSearchFocused && WEB_SEARCH_RING_MOBILE,
+              ]}
+            >
+              <Ionicons
+                name="search-outline"
+                size={16}
+                color={isSearchFocused || search.length > 0 ? colors.navy : colors.muted}
+              />
               <TextInput
-                style={styles.mobileSearchInput}
-                placeholder="Cari tugas..."
+                ref={searchInputRef}
+                accessibilityLabel="Cari tugas"
+                style={[styles.mobileSearchInput, WEB_NO_OUTLINE]}
+                placeholder="Cari tugas atau program kerja..."
                 placeholderTextColor="#8B919A"
                 value={search}
                 onChangeText={onChangeSearch}
+                onFocus={() => setIsSearchFocused(true)}
+                onBlur={() => setIsSearchFocused(false)}
+                returnKeyType="search"
               />
               {search.length > 0 && (
-                <Pressable onPress={() => onChangeSearch('')} hitSlop={8}>
-                  <Ionicons name="close-circle" size={16} color={colors.muted} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Hapus pencarian"
+                  onPress={handleClearSearch}
+                  hitSlop={8}
+                  style={styles.clearSearchBtn}
+                >
+                  <Ionicons name="close-circle" size={17} color={colors.muted} />
                 </Pressable>
               )}
-            </View>
+            </Pressable>
           </View>
         </SafeAreaView>
       </LinearGradient>
@@ -333,15 +470,20 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     backgroundColor: colors.bg,
+    overflow: 'hidden',
   },
   sidebar: {
-    width: 256,
+    width: 248,
     backgroundColor: colors.navy,
     borderRightWidth: 2,
     borderRightColor: colors.gold,
     paddingHorizontal: 16,
-    paddingVertical: 20,
+    paddingVertical: 18,
     justifyContent: 'space-between',
+  },
+  sidebarCompact: {
+    width: 216,
+    paddingHorizontal: 12,
   },
   sidebarBrand: {
     gap: 8,
@@ -394,9 +536,12 @@ const styles = StyleSheet.create({
     opacity: 0.4,
     marginVertical: 16,
   },
-  navList: {
+  navScroll: {
     flex: 1,
+  },
+  navList: {
     gap: 6,
+    paddingBottom: 12,
   },
   navGroupLabel: {
     color: colors.gold,
@@ -476,20 +621,26 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     backgroundColor: colors.bg,
+    overflow: 'hidden',
   },
   topbar: {
     backgroundColor: colors.surface,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
-    paddingHorizontal: 24,
-    paddingVertical: 14,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
+  },
+  topbarCompact: {
+    paddingHorizontal: 14,
+    gap: 10,
   },
   topbarTitleBox: {
-    minWidth: 150,
-    maxWidth: 240,
+    flexShrink: 1,
+    minWidth: 110,
+    maxWidth: 230,
   },
   topbarTitle: {
     fontSize: 19,
@@ -503,27 +654,52 @@ const styles = StyleSheet.create({
   },
   topbarSearchWrap: {
     flex: 1,
-    minWidth: 180,
-    maxWidth: 420,
+    flexShrink: 1,
+    minWidth: 140,
+    maxWidth: 440,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     backgroundColor: colors.bg,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: colors.border,
-    borderRadius: 10,
+    borderRadius: 12,
     paddingHorizontal: 12,
-    height: 40,
+    height: 42,
+  },
+  topbarSearchWrapFocused: {
+    backgroundColor: '#FFFFFF',
+    borderColor: colors.gold,
   },
   topbarSearchInput: {
     flex: 1,
     fontSize: 14,
     color: colors.navy,
     minWidth: 0,
+    height: '100%',
+    paddingVertical: 0,
+  },
+  clearSearchBtn: {
+    padding: 2,
+    borderRadius: 999,
+  },
+  shortcutBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  shortcutBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.muted,
   },
   topbarCta: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: 6,
     backgroundColor: colors.crimson,
     paddingHorizontal: 14,
@@ -538,11 +714,12 @@ const styles = StyleSheet.create({
   userBadge: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: 10,
     paddingLeft: 12,
     borderLeftWidth: 1,
     borderLeftColor: colors.border,
-    maxWidth: 210,
+    maxWidth: 200,
   },
   userAvatar: {
     width: 36,
@@ -653,14 +830,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     backgroundColor: colors.surface,
-    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+    borderRadius: 12,
     paddingHorizontal: 12,
-    height: 40,
+    height: 42,
+  },
+  mobileSearchWrapFocused: {
+    backgroundColor: '#FFFFFF',
+    borderColor: colors.gold,
   },
   mobileSearchInput: {
     flex: 1,
     fontSize: 14,
     color: colors.navy,
+    minWidth: 0,
+    height: '100%',
+    paddingVertical: 0,
   },
   mobileBody: {
     flex: 1,

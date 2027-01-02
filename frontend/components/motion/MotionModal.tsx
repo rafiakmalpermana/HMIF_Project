@@ -4,6 +4,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleProp,
   StyleSheet,
   View,
@@ -37,7 +38,7 @@ export interface MotionModalProps {
 
 /**
  * MotionModal (Spring + Exit Animation + Ease-out)
- * - Mobile (< 768px): Bottom sheet slide-up berbasis spring
+ * - Mobile (< 768px): Bottom sheet slide-up berbasis spring + scroll aman untuk layar pendek
  * - Desktop/Web (>= 768px): Modal tengah scale 0.96 -> 1 + fade ease-out
  * - Exit: lebih cepat (150ms) sebelum modal benar-benar unmount
  */
@@ -135,7 +136,7 @@ export function MotionModal({
       >
         <Animated.View style={[styles.backdrop, backdropStyle]}>
           <Pressable
-            style={StyleSheet.absoluteFill}
+            style={styles.backdropPress}
             onPress={dismissOnBackdrop ? onClose : undefined}
             accessibilityRole="button"
             accessibilityLabel="Tutup modal"
@@ -153,7 +154,14 @@ export function MotionModal({
           ]}
         >
           {!isDesktop ? <View style={styles.sheetHandle} /> : null}
-          {children}
+          <ScrollView
+            bounces={false}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.scrollInner}
+          >
+            {children}
+          </ScrollView>
         </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
@@ -180,6 +188,9 @@ const styles = StyleSheet.create({
     left: 0,
     backgroundColor: 'rgba(15, 23, 42, 0.55)',
   },
+  backdropPress: {
+    flex: 1,
+  },
   card: {
     backgroundColor: '#FFFFFF',
     width: '100%',
@@ -188,6 +199,7 @@ const styles = StyleSheet.create({
   cardDesktop: {
     borderRadius: 18,
     padding: 24,
+    maxHeight: '92%',
     shadowColor: '#000000',
     shadowOpacity: 0.18,
     shadowRadius: 24,
@@ -199,8 +211,11 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 22,
     paddingHorizontal: 20,
     paddingTop: 12,
-    paddingBottom: 28,
+    paddingBottom: 24,
     maxHeight: '90%',
+  },
+  scrollInner: {
+    flexGrow: 0,
   },
   sheetHandle: {
     width: 40,

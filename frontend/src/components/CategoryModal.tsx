@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { MorphButton, MotionFadeSlide, MotionListItem, RollingNumber } from '../../components/motion';
 import type { MorphButtonState } from '../../components/motion';
-import { MOTION_DURATION } from '../../constants/motion';
+import { MOTION_DURATION, useSafeTimeout } from '../../constants/motion';
 import { confirmAction, showAlert } from '../dialog';
 import { cancelReminder } from '../notifications';
 import { addCategory, fetchCategories, removeCategory, updateCategory } from '../store/categorySlice';
@@ -64,13 +64,15 @@ export default function CategoryModal({
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [addState, setAddState] = useState<MorphButtonState>('idle');
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const { schedule, clearAll } = useSafeTimeout();
 
   useEffect(() => {
     if (visible) {
+      clearAll();
       setAddState('idle');
       void dispatch(fetchCategories());
     }
-  }, [visible, dispatch]);
+  }, [visible, dispatch, clearAll]);
 
   const groupedCategories = useMemo(() => groupCategoriesByType(categories), [categories]);
   const draftRangeText = formatTimelineRange(startDate, endDate);
@@ -113,14 +115,16 @@ export default function CategoryModal({
       })
     );
     if (!updateCategory.fulfilled.match(result)) {
-      showAlert('Gagal Menyimpan', result.payload ?? 'Jadwal timeline tidak tersimpan.');
+      const msg = result.payload ?? 'Jadwal timeline tidak tersimpan.';
+      showAlert('Gagal Menyimpan', msg);
+      throw new Error(msg);
     }
   };
 
   const handleAdd = async () => {
     if (!name.trim()) {
       setAddState('error');
-      setTimeout(() => setAddState('idle'), 900);
+      schedule(() => setAddState('idle'), 900);
       showAlert('Nama Kosong', `Isi nama ${typeInfo[type].label.toLowerCase()} terlebih dahulu.`);
       return;
     }
@@ -141,18 +145,18 @@ export default function CategoryModal({
       setEndDate(null);
       setAddState('success');
       onAdded?.(result.payload);
-      setTimeout(() => setAddState('idle'), MOTION_DURATION.successHold);
+      schedule(() => setAddState('idle'), MOTION_DURATION.successHold);
     } else {
       setAddState('error');
       showAlert('Gagal Menyimpan', result.payload ?? 'Kategori tidak tersimpan.');
-      setTimeout(() => setAddState('idle'), 900);
+      schedule(() => setAddState('idle'), 900);
     }
   };
 
   const handleRemove = (category: Category) => {
     confirmAction(
       'Hapus Kategori',
-      `Semua tugas di "${category.name}" juga akan terhapus.`,
+      `Tugas yang hanya berada di "${category.name}" akan ikut terhapus. Tugas yang juga terhubung ke kategori lain tetap dipertahankan.`,
       async () => {
         setDeletingId(category.id);
         const result = await dispatch(removeCategory(category.id));

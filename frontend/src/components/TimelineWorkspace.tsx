@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { MotionFadeSlide, MotionListItem, RollingNumber } from '../../components/motion';
 import { formatDateTime, fromApiDate } from '../date';
 import { colors, statusInfo } from '../theme';
-import type { Category, Task } from '../types';
+import { getTaskCategories, type Category, type Task } from '../types';
 import { formatShortDate, formatTimelineRange } from './CalendarModal';
 import { Badge, Button, ui } from './ui';
 
@@ -45,6 +45,7 @@ function coversDate(category: Category, ymd: string): boolean {
 export default function TimelineWorkspace({
   timelines,
   tasks,
+  searchKeyword = '',
   isDesktop,
   onEditCalendar,
   onManageCategories,
@@ -52,6 +53,7 @@ export default function TimelineWorkspace({
 }: {
   timelines: Category[];
   tasks: Task[];
+  searchKeyword?: string;
   isDesktop: boolean;
   onEditCalendar: (category: Category) => void;
   onManageCategories: () => void;
@@ -63,6 +65,8 @@ export default function TimelineWorkspace({
   const [viewYear, setViewYear] = useState(() => new Date().getFullYear());
   const [viewMonth, setViewMonth] = useState(() => new Date().getMonth());
 
+  const normalizedQuery = searchKeyword.trim().toLowerCase();
+
   const colorMap = useMemo(() => {
     const map = new Map<number, string>();
     timelines.forEach((item, index) => {
@@ -70,6 +74,18 @@ export default function TimelineWorkspace({
     });
     return map;
   }, [timelines]);
+
+  const searchedTimelines = useMemo(() => {
+    if (!normalizedQuery) return timelines;
+    const matchedCategoryIds = new Set<number>();
+    tasks.forEach((task) => {
+      getTaskCategories(task).forEach((cat) => matchedCategoryIds.add(cat.id));
+    });
+    return timelines.filter(
+      (item) =>
+        item.name.toLowerCase().includes(normalizedQuery) || matchedCategoryIds.has(item.id)
+    );
+  }, [timelines, tasks, normalizedQuery]);
 
   const weeks = useMemo(() => {
     const firstDay = new Date(viewYear, viewMonth, 1).getDay();
@@ -91,9 +107,9 @@ export default function TimelineWorkspace({
   }, [viewYear, viewMonth]);
 
   const displayedTimelines = useMemo(() => {
-    if (viewMode === 'all') return timelines;
-    return timelines.filter((item) => coversDate(item, selectedDate));
-  }, [timelines, viewMode, selectedDate]);
+    if (viewMode === 'all') return searchedTimelines;
+    return searchedTimelines.filter((item) => coversDate(item, selectedDate));
+  }, [searchedTimelines, viewMode, selectedDate]);
 
   const displayedTasks = useMemo(() => {
     if (viewMode === 'all') return tasks;
@@ -158,7 +174,7 @@ export default function TimelineWorkspace({
                 if (!ymd) return <View key={colIdx} style={styles.cell} />;
 
                 const dayNum = Number(ymd.slice(8, 10));
-                const matched = timelines.filter((item) => coversDate(item, ymd));
+                const matched = searchedTimelines.filter((item) => coversDate(item, ymd));
                 const hasTaskDeadline = tasks.some((t) => t.deadline.slice(0, 10) === ymd);
                 const isSelected = viewMode === 'day' && ymd === selectedDate;
                 const isToday = ymd === today;
@@ -228,7 +244,7 @@ export default function TimelineWorkspace({
               </Text>
               {viewMode === 'all' ? (
                 <View style={styles.agendaCountRow}>
-                  <RollingNumber value={timelines.length} fontSize={17} textStyle={styles.agendaTitle} />
+                  <RollingNumber value={searchedTimelines.length} fontSize={17} textStyle={styles.agendaTitle} />
                   <Text style={styles.agendaTitle}> Tahapan Terjadwal</Text>
                 </View>
               ) : (
@@ -252,15 +268,17 @@ export default function TimelineWorkspace({
             </View>
           </View>
 
-          <MotionFadeSlide key={`tl-${viewMode}-${selectedDate}`} variant="section">
+          <MotionFadeSlide key={`tl-${viewMode}-${selectedDate}-${normalizedQuery}`} variant="section">
             {displayedTimelines.length === 0 ? (
               <View style={styles.emptyBox}>
                 <Text style={styles.emptyText}>
-                  {viewMode === 'all'
-                    ? 'Belum ada Timeline Program Kerja. Tambahkan lewat Kelola Kategori.'
-                    : 'Tidak ada jadwal timeline pada tanggal ini.'}
+                  {normalizedQuery
+                    ? `Tidak ada tahapan timeline yang cocok dengan "${searchKeyword.trim()}".`
+                    : viewMode === 'all'
+                      ? 'Belum ada Timeline Program Kerja. Tambahkan lewat Kelola Kategori.'
+                      : 'Tidak ada jadwal timeline pada tanggal ini.'}
                 </Text>
-                {viewMode === 'all' && (
+                {viewMode === 'all' && !normalizedQuery && (
                   <Button title="Tambah Timeline" color={colors.crimson} onPress={onManageCategories} />
                 )}
               </View>
@@ -269,7 +287,7 @@ export default function TimelineWorkspace({
                 {displayedTimelines.map((item, idx) => {
                   const accent = colorMap.get(item.id) ?? colors.crimson;
                   const range = formatTimelineRange(item.start_date, item.end_date);
-                  const relatedCount = tasks.filter((t) => t.category_id === item.id).length;
+                  const relatedCount = tasks.filter((t) => getTaskCategories(t).some((c) => c.id === item.id)).length;
 
                   return (
                     <MotionListItem key={item.id} index={idx} staggerStepMs={35}>
@@ -294,17 +312,21 @@ export default function TimelineWorkspace({
 
         <View style={[ui.card, styles.agendaCard]}>
           <Text style={styles.sectionKicker}>TUGAS TIMELINE</Text>
-          <MotionFadeSlide key={`tk-${viewMode}-${selectedDate}`} variant="section">
+          <MotionFadeSlide key={`tk-${viewMode}-${selectedDate}-${normalizedQuery}`} variant="section">
             {displayedTasks.length === 0 ? (
               <Text style={styles.emptyText}>
-                {viewMode === 'all'
-                  ? 'Belum ada tugas di kategori Timeline Program Kerja.'
-                  : 'Tidak ada deadline tugas pada tanggal ini.'}
+                {normalizedQuery
+                  ? `Tidak ada tugas timeline yang cocok dengan "${searchKeyword.trim()}".`
+                  : viewMode === 'all'
+                    ? 'Belum ada tugas di kategori Timeline Program Kerja.'
+                    : 'Tidak ada deadline tugas pada tanggal ini.'}
               </Text>
             ) : (
               <View style={styles.taskMiniList}>
                 {displayedTasks.map((task, idx) => {
                   const status = statusInfo[task.status];
+                  const timelineCat = getTaskCategories(task).find((c) => c.type === 'timeline_proker');
+                  const categoryLabel = timelineCat?.name ?? task.category_name;
                   return (
                     <MotionListItem key={task.id} index={idx} staggerStepMs={35}>
                       <Pressable
@@ -318,7 +340,7 @@ export default function TimelineWorkspace({
                           <Badge label={status.label} color={status.color} />
                         </View>
                         <Text style={styles.taskMiniMeta}>
-                          {task.category_name} • {formatDateTime(fromApiDate(task.deadline))}
+                          {categoryLabel} • {formatDateTime(fromApiDate(task.deadline))}
                         </Text>
                       </Pressable>
                     </MotionListItem>

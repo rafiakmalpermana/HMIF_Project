@@ -1,4 +1,15 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, TextInputProps, View } from 'react-native';
+import { useState } from 'react';
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  TextInputProps,
+  type TextStyle,
+  View,
+} from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
 import { MotionFadeSlide } from '../../components/motion';
@@ -6,15 +17,35 @@ import { SPRING_SNAPPY, useMotionConfig } from '../../constants/motion';
 import { colors } from '../theme';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+const WEB_NO_OUTLINE = Platform.OS === 'web' ? ({ outlineStyle: 'none', outlineWidth: 0 } as unknown as TextStyle) : null;
+const WEB_FIELD_FOCUS_RING =
+  Platform.OS === 'web' ? ({ boxShadow: '0 0 0 3px rgba(169, 134, 67, 0.2)' } as unknown as TextStyle) : null;
 
-export function Field({ label, style, ...props }: TextInputProps & { label: string }) {
+export function Field({ label, style, onFocus, onBlur, ...props }: TextInputProps & { label: string }) {
+  const [focused, setFocused] = useState(false);
+
   return (
     <View style={ui.field}>
       <Text style={ui.label}>{label}</Text>
       <TextInput
         accessibilityLabel={label}
         placeholderTextColor="#8B919A"
-        style={[ui.input, props.multiline && ui.multiline, style]}
+        onFocus={(event) => {
+          setFocused(true);
+          onFocus?.(event);
+        }}
+        onBlur={(event) => {
+          setFocused(false);
+          onBlur?.(event);
+        }}
+        style={[
+          ui.input,
+          props.multiline && ui.multiline,
+          WEB_NO_OUTLINE,
+          focused && ui.inputFocused,
+          focused && WEB_FIELD_FOCUS_RING,
+          style,
+        ]}
         {...props}
       />
     </View>
@@ -164,6 +195,10 @@ export const ui = StyleSheet.create({
     paddingVertical: 10,
     fontSize: 15,
     color: colors.text,
+  },
+  inputFocused: {
+    borderColor: colors.gold,
+    backgroundColor: '#FFFFFF',
   },
   multiline: { minHeight: 96, textAlignVertical: 'top' },
   button: {

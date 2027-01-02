@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { Easing, useReducedMotion } from 'react-native-reanimated';
 
@@ -99,4 +99,36 @@ export function useMotionConfig() {
     layoutDuration: reducedMotion ? 0 : MOTION_DURATION.layout,
     staggerStep: reducedMotion ? 0 : MOTION_STAGGER.stepMs,
   };
+}
+
+/**
+ * Hook timeout aman agar timer otomatis dibersihkan saat komponen unmount
+ * (mencegah memory leak dan setState/navigasi setelah unmount).
+ */
+export function useSafeTimeout() {
+  const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((id) => clearTimeout(id));
+      timers.clear();
+    };
+  }, []);
+
+  const schedule = useCallback((fn: () => void, ms: number) => {
+    const id = setTimeout(() => {
+      timersRef.current.delete(id);
+      fn();
+    }, ms);
+    timersRef.current.add(id);
+    return id;
+  }, []);
+
+  const clearAll = useCallback(() => {
+    timersRef.current.forEach((id) => clearTimeout(id));
+    timersRef.current.clear();
+  }, []);
+
+  return { schedule, clearAll };
 }
