@@ -132,7 +132,7 @@ Format waktu tugas: `YYYY-MM-DD HH:mm:ss` (waktu lokal). Format tanggal timeline
 - [ ] Akses URL detail/edit tidak valid di Web (mis. `/task/abc`) menampilkan pesan error aman, dan mematikan backend menampilkan tombol **Coba Lagi**
 
 ## Tim Pengembang
-- Moch Randra Pramudya
-- Rafi Akmal Permana ([@rafiakmalpermana](https://github.com/rafiakmalpermana))
-- Nafhan Falah
-- Daffa Wicaksono
+- Moch Randra Pramudya (2430511075)
+- Rafi Akmal Permana (2430511065) ([@rafiakmalpermana](https://github.com/rafiakmalpermana))
+- Nafhan Falah (2430511069)
+- Daffa Wicaksono (2430511079)
