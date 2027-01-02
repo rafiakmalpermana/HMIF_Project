@@ -4,6 +4,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { MorphButton, MotionFadeSlide, MotionListItem, RollingNumber } from '../../components/motion';
+import type { MorphButtonState } from '../../components/motion';
+import { MOTION_DURATION } from '../../constants/motion';
 import { confirmAction, showAlert } from '../dialog';
 import { cancelReminder } from '../notifications';
 import { addCategory, fetchCategories, removeCategory, updateCategory } from '../store/categorySlice';
@@ -59,11 +62,12 @@ export default function CategoryModal({
   const [endDate, setEndDate] = useState<string | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [addState, setAddState] = useState<MorphButtonState>('idle');
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
   useEffect(() => {
     if (visible) {
+      setAddState('idle');
       void dispatch(fetchCategories());
     }
   }, [visible, dispatch]);
@@ -115,11 +119,13 @@ export default function CategoryModal({
 
   const handleAdd = async () => {
     if (!name.trim()) {
+      setAddState('error');
+      setTimeout(() => setAddState('idle'), 900);
       showAlert('Nama Kosong', `Isi nama ${typeInfo[type].label.toLowerCase()} terlebih dahulu.`);
       return;
     }
 
-    setSaving(true);
+    setAddState('loading');
     const result = await dispatch(
       addCategory({
         name: name.trim(),
@@ -128,15 +134,18 @@ export default function CategoryModal({
         end_date: type === 'timeline_proker' ? endDate : null,
       })
     );
-    setSaving(false);
 
     if (addCategory.fulfilled.match(result)) {
       setName('');
       setStartDate(null);
       setEndDate(null);
+      setAddState('success');
       onAdded?.(result.payload);
+      setTimeout(() => setAddState('idle'), MOTION_DURATION.successHold);
     } else {
+      setAddState('error');
       showAlert('Gagal Menyimpan', result.payload ?? 'Kategori tidak tersimpan.');
+      setTimeout(() => setAddState('idle'), 900);
     }
   };
 
@@ -213,7 +222,7 @@ export default function CategoryModal({
             />
 
             {type === 'timeline_proker' && (
-              <View style={styles.calendarBox}>
+              <MotionFadeSlide variant="section" style={styles.calendarBox}>
                 <Text style={ui.label}>Jadwal Timeline</Text>
                 <Pressable onPress={handleOpenNewCalendar} style={styles.calendarPicker}>
                   <View style={styles.calendarPickerText}>
@@ -223,14 +232,20 @@ export default function CategoryModal({
                   </View>
                   <Text style={styles.calendarBadge}>Kalender</Text>
                 </Pressable>
-              </View>
+              </MotionFadeSlide>
             )}
 
-            <Button
-              title={`Tambah ${typeInfo[type].label}`}
-              color={typeInfo[type].color}
-              loading={saving}
-              onPress={handleAdd}
+            <MorphButton
+              label={`Tambah ${typeInfo[type].label}`}
+              loadingLabel="Menyimpan..."
+              successLabel="Ditambahkan!"
+              errorLabel="Periksa Nama"
+              state={addState}
+              backgroundColor={typeInfo[type].color}
+              successColor="#2F6F4E"
+              errorColor={colors.danger}
+              textColor={colors.textLight}
+              onPress={() => void handleAdd()}
             />
 
             {groupedCategories.map((group) => (
@@ -239,50 +254,47 @@ export default function CategoryModal({
                   <Text style={[styles.sectionTitle, { color: group.info.color }]}>
                     {group.step}. {group.info.label}
                   </Text>
-                  <Text style={styles.sectionCount}>{group.list.length}</Text>
+                  <RollingNumber value={group.list.length} fontSize={13} textStyle={styles.sectionCount} />
                 </View>
 
                 {group.list.length === 0 ? (
                   <Text style={styles.empty}>Belum ada {group.info.label.toLowerCase()}.</Text>
                 ) : (
-                  group.list.map((category) => {
+                  group.list.map((category, idx) => {
                     const timelineText = formatTimelineRange(category.start_date, category.end_date);
                     return (
-                      <View
-                        key={category.id}
-                        style={[ui.card, styles.item, { borderLeftColor: group.info.color }]}
-                      >
-                        <View style={styles.itemText}>
-                          <Text style={styles.name}>{category.name}</Text>
-                          {category.type === 'timeline_proker' && (
-                            <Text style={styles.timelineDate}>
-                              {timelineText ?? 'Jadwal belum diatur'}
-                            </Text>
-                          )}
-                        </View>
+                      <MotionListItem key={category.id} index={idx} staggerStepMs={35}>
+                        <View style={[ui.card, styles.item, { borderLeftColor: group.info.color }]}>
+                          <View style={styles.itemText}>
+                            <Text style={styles.name}>{category.name}</Text>
+                            {category.type === 'timeline_proker' && (
+                              <Text style={styles.timelineDate}>{timelineText ?? 'Jadwal belum diatur'}</Text>
+                            )}
+                          </View>
 
-                        <View style={styles.itemActions}>
-                          {category.type === 'timeline_proker' && (
+                          <View style={styles.itemActions}>
+                            {category.type === 'timeline_proker' && (
+                              <Pressable
+                                onPress={() => handleOpenEditCalendar(category)}
+                                hitSlop={8}
+                                style={styles.calendarEditBtn}
+                              >
+                                <Text style={styles.calendarEditText}>Jadwal</Text>
+                              </Pressable>
+                            )}
                             <Pressable
-                              onPress={() => handleOpenEditCalendar(category)}
-                              hitSlop={8}
-                              style={styles.calendarEditBtn}
+                              onPress={() => handleRemove(category)}
+                              disabled={deletingId === category.id}
+                              hitSlop={10}
+                              style={styles.deleteBtn}
                             >
-                              <Text style={styles.calendarEditText}>Jadwal</Text>
+                              <Text style={styles.delete}>
+                                {deletingId === category.id ? 'Menghapus...' : 'Hapus'}
+                              </Text>
                             </Pressable>
-                          )}
-                          <Pressable
-                            onPress={() => handleRemove(category)}
-                            disabled={deletingId === category.id}
-                            hitSlop={10}
-                            style={styles.deleteBtn}
-                          >
-                            <Text style={styles.delete}>
-                              {deletingId === category.id ? 'Menghapus...' : 'Hapus'}
-                            </Text>
-                          </Pressable>
+                          </View>
                         </View>
-                      </View>
+                      </MotionListItem>
                     );
                   })
                 )}

@@ -2,6 +2,9 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { AnimatedCheckbox, MorphButton, MotionFadeSlide } from '../../../components/motion';
+import type { MorphButtonState } from '../../../components/motion';
+import { MOTION_DURATION } from '../../../constants/motion';
 import AuthImage from '../../../src/components/AuthImage';
 import { Badge, Button, ErrorBox, ui } from '../../../src/components/ui';
 import { formatDateTime, fromApiDate } from '../../../src/date';
@@ -17,7 +20,7 @@ export default function TaskDetailScreen() {
   const { current, currentError } = useAppSelector((state) => state.tasks);
   const task = current?.id === id ? current : null;
   const [scheduled, setScheduled] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [toggleState, setToggleState] = useState<MorphButtonState>('idle');
 
   useFocusEffect(
     useCallback(() => {
@@ -45,11 +48,17 @@ export default function TaskDetailScreen() {
   const done = task.status === 'done';
 
   const toggleDone = async () => {
-    setBusy(true);
+    setToggleState('loading');
     const result = await dispatch(updateTask({ id, body: { status: done ? 'todo' : 'done' } }));
-    if (updateTask.fulfilled.match(result)) await applyReminder(result.payload);
-    else showAlert('Gagal Mengubah Status', result.payload ?? 'Status tugas tidak berubah.');
-    setBusy(false);
+    if (updateTask.fulfilled.match(result)) {
+      await applyReminder(result.payload);
+      setToggleState('success');
+      setTimeout(() => setToggleState('idle'), MOTION_DURATION.successHold);
+    } else {
+      setToggleState('error');
+      showAlert('Gagal Mengubah Status', result.payload ?? 'Status tugas tidak berubah.');
+      setTimeout(() => setToggleState('idle'), 900);
+    }
   };
 
   const confirmDelete = () => {
@@ -83,42 +92,68 @@ export default function TaskDetailScreen() {
 
   return (
     <ScrollView style={ui.screen} contentContainerStyle={[ui.content, styles.content]}>
-      <Text style={styles.title}>{task.title}</Text>
-      <View style={ui.row}>
-        <Badge label={`${type.label}: ${task.category_name}`} color={type.color} bg={type.bg} />
-        <Badge label={`Prioritas ${priorityInfo[task.priority].label}`} color={priorityInfo[task.priority].color} />
-        <Badge label={statusInfo[task.status].label} color={statusInfo[task.status].color} />
-      </View>
+      <MotionFadeSlide variant="card" style={styles.content}>
+        <View style={styles.titleRow}>
+          <AnimatedCheckbox
+            checked={done}
+            disabled={toggleState === 'loading'}
+            onToggle={() => void toggleDone()}
+            activeColor="#2F6F4E"
+            inactiveBorderColor={colors.gold}
+            size={24}
+            accessibilityLabel={done ? 'Tandai belum selesai' : 'Tandai selesai'}
+          />
+          <Text style={[styles.title, done && styles.titleDone]}>{task.title}</Text>
+        </View>
 
-      <View style={[ui.card, styles.card]}>
-        <Text style={ui.label}>Deadline</Text>
-        <Text style={styles.value}>{formatDateTime(fromApiDate(task.deadline))}</Text>
-        <Text style={[ui.label, styles.spaced]}>Pengingat</Text>
-        <Text style={styles.value}>{reminderText}</Text>
-        <Text style={[ui.label, styles.spaced]}>Deskripsi</Text>
-        <Text style={styles.value}>{task.description || '-'}</Text>
-      </View>
+        <View style={ui.row}>
+          <Badge label={`${type.label}: ${task.category_name}`} color={type.color} bg={type.bg} />
+          <Badge label={`Prioritas ${priorityInfo[task.priority].label}`} color={priorityInfo[task.priority].color} />
+          <Badge label={statusInfo[task.status].label} color={statusInfo[task.status].color} />
+        </View>
 
-      {task.photo_name && <AuthImage key={task.photo_name} task={task} />}
+        <View style={[ui.card, styles.card]}>
+          <Text style={ui.label}>Deadline</Text>
+          <Text style={styles.value}>{formatDateTime(fromApiDate(task.deadline))}</Text>
+          <Text style={[ui.label, styles.spaced]}>Pengingat</Text>
+          <Text style={styles.value}>{reminderText}</Text>
+          <Text style={[ui.label, styles.spaced]}>Deskripsi</Text>
+          <Text style={styles.value}>{task.description || '-'}</Text>
+        </View>
 
-      <Button
-        title={done ? 'Tandai Belum Selesai' : 'Tandai Selesai'}
-        color="#2F6F4E"
-        loading={busy}
-        onPress={toggleDone}
-      />
-      <Button
-        title="Edit Tugas"
-        onPress={() => router.push({ pathname: '/task/edit/[id]', params: { id: String(id) } })}
-      />
-      <Button title="Hapus Tugas" variant="outline" color={colors.danger} onPress={confirmDelete} />
+        {task.photo_name && <AuthImage key={task.photo_name} task={task} />}
+
+        <MorphButton
+          label={done ? 'Tandai Belum Selesai' : 'Tandai Selesai'}
+          loadingLabel="Memperbarui..."
+          successLabel="Status Diperbarui"
+          errorLabel="Coba Lagi"
+          state={toggleState}
+          backgroundColor="#2F6F4E"
+          successColor="#2F6F4E"
+          errorColor={colors.danger}
+          textColor={colors.textLight}
+          onPress={() => void toggleDone()}
+        />
+        <Button
+          title="Edit Tugas"
+          onPress={() => router.push({ pathname: '/task/edit/[id]', params: { id: String(id) } })}
+        />
+        <Button title="Hapus Tugas" variant="outline" color={colors.danger} onPress={confirmDelete} />
+      </MotionFadeSlide>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   content: { gap: 12 },
-  title: { fontSize: 22, fontWeight: '800', color: colors.navy },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  title: { flex: 1, fontSize: 22, fontWeight: '800', color: colors.navy },
+  titleDone: { textDecorationLine: 'line-through', color: colors.muted },
   card: { gap: 2 },
   spaced: { marginTop: 12 },
   value: { color: colors.text, fontSize: 15 },

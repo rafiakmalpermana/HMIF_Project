@@ -1,6 +1,11 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, TextInputProps, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
+import { MotionFadeSlide } from '../../components/motion';
+import { SPRING_SNAPPY, useMotionConfig } from '../../constants/motion';
 import { colors } from '../theme';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export function Field({ label, style, ...props }: TextInputProps & { label: string }) {
   return (
@@ -30,15 +35,38 @@ export function Button({
   color?: string;
 }) {
   const outline = variant === 'outline';
+  const { reducedMotion } = useMotionConfig();
+  const scale = useSharedValue(1);
+  const pressedOpacity = useSharedValue(1);
+
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: pressedOpacity.value,
+    transform: [{ scale: scale.value }],
+  }));
+
+  const handlePressIn = () => {
+    if (loading) return;
+    pressedOpacity.value = withTiming(0.84, { duration: 80 });
+    scale.value = reducedMotion ? withTiming(0.98, { duration: 90 }) : withSpring(0.97, SPRING_SNAPPY);
+  };
+
+  const handlePressOut = () => {
+    pressedOpacity.value = withTiming(1, { duration: 120 });
+    scale.value = reducedMotion ? withTiming(1, { duration: 90 }) : withSpring(1, SPRING_SNAPPY);
+  };
+
   return (
-    <Pressable
+    <AnimatedPressable
       accessibilityRole="button"
       disabled={loading}
       onPress={onPress}
-      style={({ pressed }) => [
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
+      style={[
         ui.button,
         { borderColor: color, backgroundColor: outline ? colors.card : color },
-        (pressed || loading) && ui.pressed,
+        loading && ui.pressed,
+        animStyle,
       ]}
     >
       {loading ? (
@@ -46,7 +74,7 @@ export function Button({
       ) : (
         <Text style={[ui.buttonText, { color: outline ? color : colors.textLight }]}>{title}</Text>
       )}
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
@@ -61,15 +89,37 @@ export function Chip({
   onPress: () => void;
   color?: string;
 }) {
+  const { reducedMotion } = useMotionConfig();
+  const scale = useSharedValue(1);
+
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
+  const handlePressIn = () => {
+    scale.value = reducedMotion ? withTiming(0.98, { duration: 80 }) : withSpring(0.95, SPRING_SNAPPY);
+  };
+
+  const handlePressOut = () => {
+    scale.value = reducedMotion ? withTiming(1, { duration: 80 }) : withSpring(1, SPRING_SNAPPY);
+  };
+
   return (
-    <Pressable
+    <AnimatedPressable
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
       onPress={onPress}
-      style={[ui.chip, { borderColor: active ? color : colors.border }, active && { backgroundColor: color }]}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
+      style={[
+        ui.chip,
+        { borderColor: active ? color : colors.border },
+        active && { backgroundColor: color },
+        animStyle,
+      ]}
     >
       <Text style={[ui.chipText, active && ui.chipTextActive]}>{label}</Text>
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
@@ -83,10 +133,12 @@ export function Badge({ label, color, bg }: { label: string; color: string; bg?:
 
 export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <View style={ui.error}>
-      <Text style={ui.errorText}>{message}</Text>
-      {onRetry && <Button title="Coba Lagi" variant="outline" color={colors.danger} onPress={onRetry} />}
-    </View>
+    <MotionFadeSlide variant="banner">
+      <View style={ui.error}>
+        <Text style={ui.errorText}>{message}</Text>
+        {onRetry && <Button title="Coba Lagi" variant="outline" color={colors.danger} onPress={onRetry} />}
+      </View>
+    </MotionFadeSlide>
   );
 }
 

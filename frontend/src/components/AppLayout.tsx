@@ -4,6 +4,9 @@ import { StatusBar } from 'expo-status-bar';
 import type { ComponentProps, ReactNode } from 'react';
 import { Image, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+
+import { SPRING_SNAPPY, useMotionConfig } from '../../constants/motion';
 
 import { ELEVARE_LOGO_BASE64, HMIF_LOGO_BASE64 } from '../brandLogos';
 import { colors, gradients } from '../theme';
@@ -41,6 +44,8 @@ const NAV_ITEMS: NavItem[] = [
     activeIcon: 'calendar',
   },
 ];
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 const isDataUri = (value: string) => value.trim().startsWith('data:image/');
 
@@ -80,6 +85,21 @@ export default function AppLayout({
 }) {
   const { width } = useWindowDimensions();
   const isDesktop = width >= 768;
+  const { reducedMotion } = useMotionConfig();
+  const ctaScale = useSharedValue(1);
+  const ctaOpacity = useSharedValue(1);
+  const ctaAnimStyle = useAnimatedStyle(() => ({
+    opacity: ctaOpacity.value,
+    transform: [{ scale: ctaScale.value }],
+  }));
+  const onCtaIn = () => {
+    ctaOpacity.value = withTiming(0.86, { duration: 80 });
+    ctaScale.value = reducedMotion ? withTiming(0.97, { duration: 80 }) : withSpring(0.94, SPRING_SNAPPY);
+  };
+  const onCtaOut = () => {
+    ctaOpacity.value = withTiming(1, { duration: 110 });
+    ctaScale.value = reducedMotion ? withTiming(1, { duration: 80 }) : withSpring(1, SPRING_SNAPPY);
+  };
   const hasHmif = isDataUri(HMIF_LOGO_BASE64);
   const hasElevare = isDataUri(ELEVARE_LOGO_BASE64);
 
@@ -184,10 +204,15 @@ export default function AppLayout({
               )}
             </View>
 
-            <Pressable onPress={onCreateTask} style={({ pressed }) => [styles.topbarCta, pressed && styles.pressed]}>
+            <AnimatedPressable
+              onPress={onCreateTask}
+              onPressIn={onCtaIn}
+              onPressOut={onCtaOut}
+              style={[styles.topbarCta, ctaAnimStyle]}
+            >
               <Ionicons name="add" size={18} color={colors.textLight} />
               <Text style={styles.topbarCtaText}>Tugas Baru</Text>
-            </Pressable>
+            </AnimatedPressable>
 
             <View style={styles.userBadge}>
               <View style={styles.userAvatar}>
@@ -270,9 +295,15 @@ export default function AppLayout({
 
       <View style={styles.mobileBody}>{children}</View>
 
-      <Pressable accessibilityLabel="Tambah tugas" style={styles.mobileFab} onPress={onCreateTask}>
+      <AnimatedPressable
+        accessibilityLabel="Tambah tugas"
+        style={[styles.mobileFab, ctaAnimStyle]}
+        onPress={onCreateTask}
+        onPressIn={onCtaIn}
+        onPressOut={onCtaOut}
+      >
         <Ionicons name="add" size={28} color={colors.textLight} />
-      </Pressable>
+      </AnimatedPressable>
 
       <SafeAreaView edges={['bottom']} style={styles.bottomBarSafe}>
         <View style={styles.bottomBar}>

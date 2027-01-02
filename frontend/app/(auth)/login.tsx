@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Link, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -14,9 +14,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { MorphButton, MotionFadeSlide, MotionListItem } from '../../components/motion';
+import type { MorphButtonState } from '../../components/motion';
+import { MOTION_DURATION } from '../../constants/motion';
 import BrandHeader from '../../src/components/BrandHeader';
-import { Button, Field } from '../../src/components/ui';
-import { showAlert } from '../../src/dialog';
+import { ErrorBox, Field } from '../../src/components/ui';
 import { login } from '../../src/store/authSlice';
 import { useAppDispatch, useAppSelector } from '../../src/store/hooks';
 import { colors, gradients } from '../../src/theme';
@@ -36,44 +38,88 @@ export default function LoginScreen() {
   const params = useLocalSearchParams<{ email?: string }>();
   const [email, setEmail] = useState(params.email ?? '');
   const [password, setPassword] = useState('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [submitState, setSubmitState] = useState<MorphButtonState>('idle');
+
+  useEffect(() => {
+    if (loading) setSubmitState('loading');
+  }, [loading]);
+
+  const flashError = (message: string) => {
+    setErrorMsg(message);
+    setSubmitState('error');
+    setTimeout(() => setSubmitState('idle'), 900);
+  };
 
   const submit = async () => {
-    if (!email.trim() || !password) return showAlert('Data Belum Lengkap', 'Isi email dan password.');
+    if (!email.trim() || !password) {
+      flashError('Isi email dan password terlebih dahulu.');
+      return;
+    }
+
+    setErrorMsg(null);
+    setSubmitState('loading');
     const result = await dispatch(login({ email: email.trim(), password }));
-    if (login.rejected.match(result)) showAlert('Gagal Masuk', result.payload ?? 'Silakan coba lagi.');
+    if (login.fulfilled.match(result)) {
+      setSubmitState('success');
+      setTimeout(() => setSubmitState('idle'), MOTION_DURATION.successHold);
+    } else {
+      flashError(result.payload ?? 'Gagal masuk. Silakan coba lagi.');
+    }
   };
 
   const formCard = (
-    <View style={styles.card}>
-      <Text style={styles.cardTitle}>Masuk</Text>
-      <Text style={styles.cardSub}>Akses agenda departemen, divisi, dan program kerja.</Text>
+    <MotionFadeSlide variant="card" style={styles.cardWrap}>
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Masuk</Text>
+        <Text style={styles.cardSub}>Akses agenda departemen, divisi, dan program kerja.</Text>
 
-      <Field
-        label="Email"
-        placeholder="nama@email.com"
-        value={email}
-        onChangeText={setEmail}
-        autoCapitalize="none"
-        keyboardType="email-address"
-        autoComplete="email"
-      />
-      <Field
-        label="Password"
-        placeholder="Masukkan password"
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry
-        onSubmitEditing={submit}
-      />
+        {errorMsg ? <ErrorBox message={errorMsg} /> : null}
 
-      <View style={styles.btnWrap}>
-        <Button title="Masuk" color={colors.navy} loading={loading} onPress={submit} />
+        <Field
+          label="Email"
+          placeholder="nama@email.com"
+          value={email}
+          onChangeText={(value) => {
+            setEmail(value);
+            if (errorMsg) setErrorMsg(null);
+          }}
+          autoCapitalize="none"
+          keyboardType="email-address"
+          autoComplete="email"
+        />
+        <Field
+          label="Password"
+          placeholder="Masukkan password"
+          value={password}
+          onChangeText={(value) => {
+            setPassword(value);
+            if (errorMsg) setErrorMsg(null);
+          }}
+          secureTextEntry
+          onSubmitEditing={() => void submit()}
+        />
+
+        <View style={styles.btnWrap}>
+          <MorphButton
+            label="Masuk"
+            loadingLabel="Memproses..."
+            successLabel="Berhasil Masuk"
+            errorLabel="Coba Lagi"
+            state={submitState}
+            backgroundColor={colors.navy}
+            successColor="#2F6F4E"
+            errorColor={colors.danger}
+            textColor={colors.textLight}
+            onPress={() => void submit()}
+          />
+        </View>
+
+        <Link href="/register" style={styles.link}>
+          Belum punya akun? Daftar
+        </Link>
       </View>
-
-      <Link href="/register" style={styles.link}>
-        Belum punya akun? Daftar
-      </Link>
-    </View>
+    </MotionFadeSlide>
   );
 
   if (isDesktop) {
@@ -88,15 +134,19 @@ export default function LoginScreen() {
           style={styles.leftPanel}
         >
           <View style={styles.leftInner}>
-            <BrandHeader variant="auth" />
-            <Text style={styles.tagline}>Manajemen Program Kerja HMIF • Kabinet Elevare Adhvara</Text>
+            <MotionFadeSlide variant="section">
+              <BrandHeader variant="auth" />
+              <Text style={styles.tagline}>Manajemen Program Kerja HMIF • Kabinet Elevare Adhvara</Text>
+            </MotionFadeSlide>
 
             <View style={styles.highlightBox}>
-              {HIGHLIGHTS.map((item) => (
-                <View key={item} style={styles.highlightRow}>
-                  <Ionicons name="checkmark-circle" size={18} color={colors.gold} />
-                  <Text style={styles.highlightText}>{item}</Text>
-                </View>
+              {HIGHLIGHTS.map((item, idx) => (
+                <MotionListItem key={item} index={idx} staggerStepMs={45} disableExit>
+                  <View style={styles.highlightRow}>
+                    <Ionicons name="checkmark-circle" size={18} color={colors.gold} />
+                    <Text style={styles.highlightText}>{item}</Text>
+                  </View>
+                </MotionListItem>
               ))}
             </View>
           </View>
@@ -117,7 +167,9 @@ export default function LoginScreen() {
       <SafeAreaView style={styles.flex}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
           <ScrollView contentContainerStyle={styles.mobileContent} keyboardShouldPersistTaps="handled">
-            <BrandHeader variant="auth" />
+            <MotionFadeSlide variant="section">
+              <BrandHeader variant="auth" />
+            </MotionFadeSlide>
             {formCard}
           </ScrollView>
         </KeyboardAvoidingView>
@@ -191,10 +243,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 20,
   },
-  card: {
+  cardWrap: {
     width: '100%',
     maxWidth: 420,
     alignSelf: 'center',
+  },
+  card: {
+    width: '100%',
     backgroundColor: colors.surface,
     borderRadius: 18,
     padding: 24,

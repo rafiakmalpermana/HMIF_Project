@@ -1,6 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { AnimatedCheckbox, MorphButton, MotionFadeSlide } from '../../components/motion';
+import type { MorphButtonState } from '../../components/motion';
+import { MOTION_DURATION } from '../../constants/motion';
 import { formatDateTime, fromApiDate } from '../date';
 import { colors, priorityInfo, statusInfo, typeInfo } from '../theme';
 import type { Task } from '../types';
@@ -24,20 +28,57 @@ export default function TaskDetailPanel({
   onOpenFull: (task: Task) => void;
   onCreateTask: () => void;
 }) {
+  const [toggleState, setToggleState] = useState<MorphButtonState>('idle');
+  const prevStatusRef = useRef<string | null>(task?.status ?? null);
+  const prevTaskIdRef = useRef<number | null>(task?.id ?? null);
+
+  useEffect(() => {
+    if (!task) {
+      setToggleState('idle');
+      prevTaskIdRef.current = null;
+      prevStatusRef.current = null;
+      return;
+    }
+
+    if (prevTaskIdRef.current !== task.id) {
+      prevTaskIdRef.current = task.id;
+      prevStatusRef.current = task.status;
+      setToggleState(busy ? 'loading' : 'idle');
+      return;
+    }
+
+    if (busy) {
+      setToggleState('loading');
+      return;
+    }
+
+    if (prevStatusRef.current && prevStatusRef.current !== task.status) {
+      prevStatusRef.current = task.status;
+      setToggleState('success');
+      const timer = setTimeout(() => setToggleState('idle'), MOTION_DURATION.successHold);
+      return () => clearTimeout(timer);
+    }
+
+    prevStatusRef.current = task.status;
+    setToggleState('idle');
+  }, [task?.id, task?.status, busy]);
+
   if (!task) {
     return (
-      <View style={[ui.card, styles.emptyCard]}>
-        <View style={styles.emptyIconWrap}>
-          <Ionicons name="document-text-outline" size={28} color={colors.gold} />
+      <MotionFadeSlide key="empty-detail" variant="section">
+        <View style={[ui.card, styles.emptyCard]}>
+          <View style={styles.emptyIconWrap}>
+            <Ionicons name="document-text-outline" size={28} color={colors.gold} />
+          </View>
+          <Text style={styles.emptyTitle}>Pratinjau Tugas</Text>
+          <Text style={styles.emptyDesc}>
+            Pilih salah satu tugas di sebelah kiri untuk melihat detail, foto lampiran, atau mengubah statusnya.
+          </Text>
+          <View style={styles.emptyBtnWrap}>
+            <Button title="Tambah Tugas Baru" color={colors.navy} onPress={onCreateTask} />
+          </View>
         </View>
-        <Text style={styles.emptyTitle}>Pratinjau Tugas</Text>
-        <Text style={styles.emptyDesc}>
-          Pilih salah satu tugas di sebelah kiri untuk melihat detail, foto lampiran, atau mengubah statusnya.
-        </Text>
-        <View style={styles.emptyBtnWrap}>
-          <Button title="Tambah Tugas Baru" color={colors.navy} onPress={onCreateTask} />
-        </View>
-      </View>
+      </MotionFadeSlide>
     );
   }
 
@@ -48,66 +89,84 @@ export default function TaskDetailPanel({
   const overdue = !done && fromApiDate(task.deadline).getTime() < Date.now();
 
   return (
-    <View style={[ui.card, styles.panel, { borderTopColor: type.color }]}>
-      <View style={styles.panelHeader}>
-        <Text style={styles.panelKicker}>DETAIL TUGAS TERPILIH</Text>
-        <Text style={styles.title}>{task.title}</Text>
-      </View>
-
-      <View style={ui.row}>
-        <Badge label={`${type.label}: ${task.category_name}`} color={type.color} bg={type.bg} />
-        <Badge label={`Prioritas ${priority.label}`} color={priority.color} />
-        <Badge label={status.label} color={status.color} />
-      </View>
-
-      <View style={styles.metaBox}>
-        <View style={styles.metaRow}>
-          <Ionicons name="time-outline" size={16} color={overdue ? colors.crimson : colors.navy} />
-          <View style={styles.metaTextWrap}>
-            <Text style={styles.metaLabel}>Deadline</Text>
-            <Text style={[styles.metaValue, overdue && styles.overdueText]}>
-              {formatDateTime(fromApiDate(task.deadline))}
-              {overdue ? ' • Terlambat' : ''}
-            </Text>
+    <MotionFadeSlide key={`task-detail-${task.id}`} variant="section">
+      <View style={[ui.card, styles.panel, { borderTopColor: type.color }]}>
+        <View style={styles.panelHeader}>
+          <Text style={styles.panelKicker}>DETAIL TUGAS TERPILIH</Text>
+          <View style={styles.titleRow}>
+            <AnimatedCheckbox
+              checked={done}
+              disabled={busy}
+              onToggle={() => onToggleDone(task)}
+              activeColor="#2F6F4E"
+              inactiveBorderColor={colors.gold}
+              size={24}
+              accessibilityLabel={done ? 'Tandai belum selesai' : 'Tandai selesai'}
+            />
+            <Text style={[styles.title, done && styles.titleDone]}>{task.title}</Text>
           </View>
         </View>
 
-        <View style={styles.metaRow}>
-          <Ionicons name="notifications-outline" size={16} color={colors.gold} />
-          <View style={styles.metaTextWrap}>
-            <Text style={styles.metaLabel}>Pengingat</Text>
-            <Text style={styles.metaValue}>
-              {task.reminder_at ? formatDateTime(fromApiDate(task.reminder_at)) : 'Tidak ada pengingat'}
-            </Text>
+        <View style={ui.row}>
+          <Badge label={`${type.label}: ${task.category_name}`} color={type.color} bg={type.bg} />
+          <Badge label={`Prioritas ${priority.label}`} color={priority.color} />
+          <Badge label={status.label} color={status.color} />
+        </View>
+
+        <View style={styles.metaBox}>
+          <View style={styles.metaRow}>
+            <Ionicons name="time-outline" size={16} color={overdue ? colors.crimson : colors.navy} />
+            <View style={styles.metaTextWrap}>
+              <Text style={styles.metaLabel}>Deadline</Text>
+              <Text style={[styles.metaValue, overdue && styles.overdueText]}>
+                {formatDateTime(fromApiDate(task.deadline))}
+                {overdue ? ' • Terlambat' : ''}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.metaRow}>
+            <Ionicons name="notifications-outline" size={16} color={colors.gold} />
+            <View style={styles.metaTextWrap}>
+              <Text style={styles.metaLabel}>Pengingat</Text>
+              <Text style={styles.metaValue}>
+                {task.reminder_at ? formatDateTime(fromApiDate(task.reminder_at)) : 'Tidak ada pengingat'}
+              </Text>
+            </View>
           </View>
         </View>
-      </View>
 
-      <View style={styles.descBox}>
-        <Text style={ui.label}>Deskripsi</Text>
-        <Text style={styles.descText}>{task.description || 'Belum ada deskripsi.'}</Text>
-      </View>
-
-      {task.photo_name ? <AuthImage key={task.photo_name} task={task} /> : null}
-
-      <View style={styles.actions}>
-        <Button
-          title={done ? 'Tandai Belum Selesai' : 'Tandai Selesai'}
-          color="#2F6F4E"
-          loading={busy}
-          onPress={() => onToggleDone(task)}
-        />
-        <View style={styles.actionRow}>
-          <View style={styles.flex}>
-            <Button title="Edit" color={colors.navy} onPress={() => onEdit(task)} />
-          </View>
-          <View style={styles.flex}>
-            <Button title="Buka Penuh" variant="outline" color={colors.navy} onPress={() => onOpenFull(task)} />
-          </View>
+        <View style={styles.descBox}>
+          <Text style={ui.label}>Deskripsi</Text>
+          <Text style={styles.descText}>{task.description || 'Belum ada deskripsi.'}</Text>
         </View>
-        <Button title="Hapus Tugas" variant="outline" color={colors.danger} onPress={() => onDelete(task)} />
+
+        {task.photo_name ? <AuthImage key={task.photo_name} task={task} /> : null}
+
+        <View style={styles.actions}>
+          <MorphButton
+            label={done ? 'Tandai Belum Selesai' : 'Tandai Selesai'}
+            loadingLabel="Memperbarui..."
+            successLabel="Status Diperbarui"
+            state={toggleState}
+            backgroundColor="#2F6F4E"
+            successColor="#2F6F4E"
+            errorColor={colors.danger}
+            textColor={colors.textLight}
+            onPress={() => onToggleDone(task)}
+          />
+          <View style={styles.actionRow}>
+            <View style={styles.flex}>
+              <Button title="Edit" color={colors.navy} onPress={() => onEdit(task)} />
+            </View>
+            <View style={styles.flex}>
+              <Button title="Buka Penuh" variant="outline" color={colors.navy} onPress={() => onOpenFull(task)} />
+            </View>
+          </View>
+          <Button title="Hapus Tugas" variant="outline" color={colors.danger} onPress={() => onDelete(task)} />
+        </View>
       </View>
-    </View>
+    </MotionFadeSlide>
   );
 }
 
@@ -148,7 +207,7 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   panelHeader: {
-    gap: 4,
+    gap: 6,
   },
   panelKicker: {
     fontSize: 11,
@@ -156,10 +215,20 @@ const styles = StyleSheet.create({
     color: colors.gold,
     letterSpacing: 0.8,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
   title: {
+    flex: 1,
     fontSize: 20,
     fontWeight: '800',
     color: colors.navy,
+  },
+  titleDone: {
+    textDecorationLine: 'line-through',
+    color: colors.muted,
   },
   metaBox: {
     backgroundColor: colors.bg,

@@ -13,7 +13,8 @@ export default function CreateTaskScreen() {
   const submit = async (input: TaskInput, photo: PickedPhoto | null) => {
     const result = await dispatch(createTask(input));
     if (!createTask.fulfilled.match(result)) {
-      return showAlert('Gagal menyimpan', result.payload ?? 'Coba lagi');
+      showAlert('Gagal menyimpan', result.payload ?? 'Coba lagi');
+      throw new Error(result.payload ?? 'Gagal menyimpan');
     }
 
     const problems: string[] = [];
@@ -26,10 +27,11 @@ export default function CreateTaskScreen() {
       }
     }
 
-    if (router.canGoBack()) router.back();
-    else router.replace('/');
-
-    if (problems.length) showAlert('Tugas tersimpan dengan catatan', problems.join('\n'));
+    setTimeout(() => {
+      if (router.canGoBack()) router.back();
+      else router.replace('/');
+      if (problems.length) showAlert('Tugas tersimpan dengan catatan', problems.join('\n'));
+    }, 360);
   };
 
   return <TaskForm submitLabel="Simpan Tugas" onSubmit={submit} />;

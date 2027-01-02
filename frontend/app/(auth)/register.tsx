@@ -14,9 +14,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { MorphButton, MotionFadeSlide, MotionListItem } from '../../components/motion';
+import type { MorphButtonState } from '../../components/motion';
+import { MOTION_DURATION } from '../../constants/motion';
 import { api, errorMessage } from '../../src/api';
 import BrandHeader from '../../src/components/BrandHeader';
-import { Button, Field } from '../../src/components/ui';
+import { ErrorBox, Field } from '../../src/components/ui';
 import { showAlert } from '../../src/dialog';
 import { colors, gradients } from '../../src/theme';
 
@@ -31,67 +34,98 @@ export default function RegisterScreen() {
   const isDesktop = width >= 768;
 
   const [form, setForm] = useState({ name: '', nim: '', email: '', password: '' });
-  const [loading, setLoading] = useState(false);
-  const set = (key: keyof typeof form) => (value: string) => setForm((prev) => ({ ...prev, [key]: value }));
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [submitState, setSubmitState] = useState<MorphButtonState>('idle');
+
+  const set = (key: keyof typeof form) => (value: string) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    if (errorMsg) setErrorMsg(null);
+  };
+
+  const flashError = (message: string) => {
+    setErrorMsg(message);
+    setSubmitState('error');
+    setTimeout(() => setSubmitState('idle'), 900);
+  };
 
   const submit = async () => {
     if (!form.name.trim() || !form.email.trim()) {
-      return showAlert('Data Belum Lengkap', 'Nama lengkap dan email wajib diisi.');
+      flashError('Nama lengkap dan email wajib diisi.');
+      return;
     }
     if (form.password.length < 6) {
-      return showAlert('Password Terlalu Pendek', 'Password minimal 6 karakter.');
+      flashError('Password minimal 6 karakter.');
+      return;
     }
 
-    setLoading(true);
+    setErrorMsg(null);
+    setSubmitState('loading');
     try {
       await api.register({ ...form, email: form.email.trim() });
-      showAlert('Pendaftaran Berhasil', 'Akun berhasil dibuat. Silakan masuk.');
-      router.replace({ pathname: '/login', params: { email: form.email.trim() } });
+      setSubmitState('success');
+      setTimeout(() => {
+        showAlert('Pendaftaran Berhasil', 'Akun berhasil dibuat. Silakan masuk.');
+        router.replace({ pathname: '/login', params: { email: form.email.trim() } });
+      }, MOTION_DURATION.successHold);
     } catch (error) {
-      showAlert('Gagal Mendaftar', errorMessage(error));
-    } finally {
-      setLoading(false);
+      flashError(errorMessage(error));
     }
   };
 
   const formCard = (
-    <View style={styles.card}>
-      <Text style={styles.cardTitle}>Daftar Akun</Text>
-      <Text style={styles.cardSub}>Buat akun pengurus himpunan.</Text>
+    <MotionFadeSlide variant="card" style={styles.cardWrap}>
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Daftar Akun</Text>
+        <Text style={styles.cardSub}>Buat akun pengurus himpunan.</Text>
 
-      <Field
-        label="Nama Lengkap"
-        placeholder="Masukkan nama lengkap"
-        value={form.name}
-        onChangeText={set('name')}
-        maxLength={100}
-      />
-      <Field label="NIM (Opsional)" placeholder="Masukkan NIM" value={form.nim} onChangeText={set('nim')} maxLength={20} />
-      <Field
-        label="Email"
-        placeholder="nama@email.com"
-        value={form.email}
-        onChangeText={set('email')}
-        autoCapitalize="none"
-        keyboardType="email-address"
-        maxLength={100}
-      />
-      <Field
-        label="Password"
-        placeholder="Minimal 6 karakter"
-        value={form.password}
-        onChangeText={set('password')}
-        secureTextEntry
-      />
+        {errorMsg ? <ErrorBox message={errorMsg} /> : null}
 
-      <View style={styles.btnWrap}>
-        <Button title="Daftar" color={colors.crimson} loading={loading} onPress={submit} />
+        <Field
+          label="Nama Lengkap"
+          placeholder="Masukkan nama lengkap"
+          value={form.name}
+          onChangeText={set('name')}
+          maxLength={100}
+        />
+        <Field label="NIM (Opsional)" placeholder="Masukkan NIM" value={form.nim} onChangeText={set('nim')} maxLength={20} />
+        <Field
+          label="Email"
+          placeholder="nama@email.com"
+          value={form.email}
+          onChangeText={set('email')}
+          autoCapitalize="none"
+          keyboardType="email-address"
+          maxLength={100}
+        />
+        <Field
+          label="Password"
+          placeholder="Minimal 6 karakter"
+          value={form.password}
+          onChangeText={set('password')}
+          secureTextEntry
+          onSubmitEditing={() => void submit()}
+        />
+
+        <View style={styles.btnWrap}>
+          <MorphButton
+            label="Daftar"
+            loadingLabel="Mendaftar..."
+            successLabel="Akun Dibuat!"
+            errorLabel="Coba Lagi"
+            state={submitState}
+            backgroundColor={colors.crimson}
+            successColor="#2F6F4E"
+            errorColor={colors.danger}
+            textColor={colors.textLight}
+            onPress={() => void submit()}
+          />
+        </View>
+
+        <Link href="/login" replace style={styles.link}>
+          Sudah punya akun? Masuk
+        </Link>
       </View>
-
-      <Link href="/login" replace style={styles.link}>
-        Sudah punya akun? Masuk
-      </Link>
-    </View>
+    </MotionFadeSlide>
   );
 
   if (isDesktop) {
@@ -106,15 +140,19 @@ export default function RegisterScreen() {
           style={styles.leftPanel}
         >
           <View style={styles.leftInner}>
-            <BrandHeader variant="auth" />
-            <Text style={styles.tagline}>Manajemen Program Kerja HMIF • Kabinet Elevare Adhvara</Text>
+            <MotionFadeSlide variant="section">
+              <BrandHeader variant="auth" />
+              <Text style={styles.tagline}>Manajemen Program Kerja HMIF • Kabinet Elevare Adhvara</Text>
+            </MotionFadeSlide>
 
             <View style={styles.highlightBox}>
-              {HIGHLIGHTS.map((item) => (
-                <View key={item} style={styles.highlightRow}>
-                  <Ionicons name="checkmark-circle" size={18} color={colors.gold} />
-                  <Text style={styles.highlightText}>{item}</Text>
-                </View>
+              {HIGHLIGHTS.map((item, idx) => (
+                <MotionListItem key={item} index={idx} staggerStepMs={45} disableExit>
+                  <View style={styles.highlightRow}>
+                    <Ionicons name="checkmark-circle" size={18} color={colors.gold} />
+                    <Text style={styles.highlightText}>{item}</Text>
+                  </View>
+                </MotionListItem>
               ))}
             </View>
           </View>
@@ -135,7 +173,9 @@ export default function RegisterScreen() {
       <SafeAreaView style={styles.flex}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
           <ScrollView contentContainerStyle={styles.mobileContent} keyboardShouldPersistTaps="handled">
-            <BrandHeader variant="auth" />
+            <MotionFadeSlide variant="section">
+              <BrandHeader variant="auth" />
+            </MotionFadeSlide>
             {formCard}
           </ScrollView>
         </KeyboardAvoidingView>
@@ -209,10 +249,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 20,
   },
-  card: {
+  cardWrap: {
     width: '100%',
     maxWidth: 420,
     alignSelf: 'center',
+  },
+  card: {
+    width: '100%',
     backgroundColor: colors.surface,
     borderRadius: 18,
     padding: 24,

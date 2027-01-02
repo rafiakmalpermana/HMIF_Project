@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { MorphButton, MotionFadeSlide, MotionModal } from '../../components/motion';
+import type { MorphButtonState } from '../../components/motion';
 import { colors } from '../theme';
 import { Button } from './ui';
 
@@ -81,11 +83,12 @@ export default function CalendarModal({
   const [endDate, setEndDate] = useState<string | null>(initialEnd ?? null);
   const [viewYear, setViewYear] = useState(() => new Date().getFullYear());
   const [viewMonth, setViewMonth] = useState(() => new Date().getMonth());
-  const [saving, setSaving] = useState(false);
+  const [saveState, setSaveState] = useState<MorphButtonState>('idle');
 
   useEffect(() => {
     if (!visible) return;
 
+    setSaveState('idle');
     const cleanStart = initialStart ? initialStart.slice(0, 10) : null;
     const cleanEnd = initialEnd ? initialEnd.slice(0, 10) : cleanStart;
     setStartDate(cleanStart);
@@ -104,7 +107,7 @@ export default function CalendarModal({
 
   const weeks = useMemo(() => {
     const firstDay = new Date(viewYear, viewMonth, 1).getDay();
-    const offset = (firstDay + 6) % 7; // Senin = 0
+    const offset = (firstDay + 6) % 7;
     const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
 
     const cells: (string | null)[] = [];
@@ -149,152 +152,152 @@ export default function CalendarModal({
   };
 
   const handleConfirm = async () => {
-    setSaving(true);
+    setSaveState('loading');
     try {
       await onSave({
         startDate,
         endDate: startDate ? (endDate ?? startDate) : null,
       });
-      onClose();
-    } finally {
-      setSaving(false);
+      setSaveState('success');
+      setTimeout(() => {
+        onClose();
+      }, 320);
+    } catch {
+      setSaveState('error');
+      setTimeout(() => setSaveState('idle'), 900);
     }
   };
 
   const effectiveEnd = endDate ?? startDate;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={styles.dialog}>
-          <View style={styles.topRow}>
-            <View style={styles.titleBox}>
-              <Text style={styles.title}>{title}</Text>
-              <Text style={styles.subtitle}>Tap 1 tanggal untuk 1 hari, atau tap 2 tanggal untuk rentang.</Text>
-            </View>
-            <Pressable onPress={jumpToToday} style={styles.todayBtn}>
-              <Text style={styles.todayText}>Hari ini</Text>
-            </Pressable>
+    <MotionModal visible={visible} onClose={onClose} maxWidth={420} contentStyle={styles.dialog}>
+      <View style={styles.dialogInner}>
+        <View style={styles.topRow}>
+          <View style={styles.titleBox}>
+            <Text style={styles.title}>{title}</Text>
+            <Text style={styles.subtitle}>Tap 1 tanggal untuk 1 hari, atau tap 2 tanggal untuk rentang.</Text>
           </View>
+          <Pressable onPress={jumpToToday} style={styles.todayBtn}>
+            <Text style={styles.todayText}>Hari ini</Text>
+          </Pressable>
+        </View>
 
-          <View style={styles.navRow}>
-            <Pressable onPress={() => changeMonth(-1)} style={styles.navBtn} hitSlop={8}>
-              <Text style={styles.navArrow}>‹</Text>
-            </Pressable>
-            <Text style={styles.monthLabel}>
-              {MONTHS_FULL[viewMonth]} {viewYear}
+        <View style={styles.navRow}>
+          <Pressable onPress={() => changeMonth(-1)} style={styles.navBtn} hitSlop={8}>
+            <Text style={styles.navArrow}>‹</Text>
+          </Pressable>
+          <Text style={styles.monthLabel}>
+            {MONTHS_FULL[viewMonth]} {viewYear}
+          </Text>
+          <Pressable onPress={() => changeMonth(1)} style={styles.navBtn} hitSlop={8}>
+            <Text style={styles.navArrow}>›</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.weekRow}>
+          {WEEKDAYS.map((day) => (
+            <Text key={day} style={styles.weekday}>
+              {day}
             </Text>
-            <Pressable onPress={() => changeMonth(1)} style={styles.navBtn} hitSlop={8}>
-              <Text style={styles.navArrow}>›</Text>
-            </Pressable>
-          </View>
+          ))}
+        </View>
 
-          <View style={styles.weekRow}>
-            {WEEKDAYS.map((day) => (
-              <Text key={day} style={styles.weekday}>
-                {day}
-              </Text>
-            ))}
-          </View>
+        <MotionFadeSlide key={`${viewYear}-${viewMonth}`} variant="section" style={styles.grid}>
+          {weeks.map((week, rowIdx) => (
+            <View key={rowIdx} style={styles.weekRow}>
+              {week.map((ymd, colIdx) => {
+                if (!ymd) return <View key={colIdx} style={styles.cell} />;
 
-          <View style={styles.grid}>
-            {weeks.map((week, rowIdx) => (
-              <View key={rowIdx} style={styles.weekRow}>
-                {week.map((ymd, colIdx) => {
-                  if (!ymd) return <View key={colIdx} style={styles.cell} />;
+                const dayNumber = Number(ymd.slice(8, 10));
+                const isStart = ymd === startDate;
+                const isEnd = ymd === effectiveEnd && Boolean(startDate);
+                const isSelected = isStart || isEnd;
+                const isInRange = Boolean(startDate && effectiveEnd && ymd > startDate && ymd < effectiveEnd);
+                const isToday = ymd === today;
 
-                  const dayNumber = Number(ymd.slice(8, 10));
-                  const isStart = ymd === startDate;
-                  const isEnd = ymd === effectiveEnd && Boolean(startDate);
-                  const isSelected = isStart || isEnd;
-                  const isInRange = Boolean(startDate && effectiveEnd && ymd > startDate && ymd < effectiveEnd);
-                  const isToday = ymd === today;
-
-                  return (
-                    <Pressable
-                      key={ymd}
-                      onPress={() => handleSelectDay(ymd)}
+                return (
+                  <Pressable
+                    key={ymd}
+                    onPress={() => handleSelectDay(ymd)}
+                    style={[
+                      styles.cell,
+                      isInRange && styles.inRangeCell,
+                      isSelected && styles.selectedCell,
+                      isToday && !isSelected && styles.todayCell,
+                    ]}
+                  >
+                    <Text
                       style={[
-                        styles.cell,
-                        isInRange && styles.inRangeCell,
-                        isSelected && styles.selectedCell,
-                        isToday && !isSelected && styles.todayCell,
+                        styles.dayText,
+                        isInRange && styles.inRangeText,
+                        isSelected && styles.selectedText,
+                        isToday && !isSelected && styles.todayDayText,
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.dayText,
-                          isInRange && styles.inRangeText,
-                          isSelected && styles.selectedText,
-                          isToday && !isSelected && styles.todayDayText,
-                        ]}
-                      >
-                        {dayNumber}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ))}
-          </View>
+                      {dayNumber}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ))}
+        </MotionFadeSlide>
 
-          <View style={styles.summary}>
-            <View style={styles.summaryCol}>
-              <Text style={styles.summaryLabel}>Tanggal Mulai</Text>
-              <Text style={styles.summaryValue}>{startDate ? formatShortDate(startDate) : 'Belum dipilih'}</Text>
-            </View>
-            <View style={styles.summaryCol}>
-              <Text style={styles.summaryLabel}>Tanggal Selesai</Text>
-              <Text style={styles.summaryValue}>
-                {effectiveEnd ? formatShortDate(effectiveEnd) : 'Belum dipilih'}
-              </Text>
-            </View>
+        <View style={styles.summary}>
+          <View style={styles.summaryCol}>
+            <Text style={styles.summaryLabel}>Tanggal Mulai</Text>
+            <Text style={styles.summaryValue}>{startDate ? formatShortDate(startDate) : 'Belum dipilih'}</Text>
           </View>
+          <View style={styles.summaryCol}>
+            <Text style={styles.summaryLabel}>Tanggal Selesai</Text>
+            <Text style={styles.summaryValue}>{effectiveEnd ? formatShortDate(effectiveEnd) : 'Belum dipilih'}</Text>
+          </View>
+        </View>
 
-          <View style={styles.actions}>
-            <View style={styles.actionFlex}>
-              <Button
-                title="Reset"
-                variant="outline"
-                color={colors.muted}
-                onPress={() => {
-                  setStartDate(null);
-                  setEndDate(null);
-                }}
-              />
-            </View>
-            <View style={styles.actionFlex}>
-              <Button title="Batal" variant="outline" onPress={onClose} />
-            </View>
-            <View style={styles.actionFlex}>
-              <Button title="Simpan" color={ACCENT} loading={saving} onPress={handleConfirm} />
-            </View>
+        <View style={styles.actions}>
+          <View style={styles.actionFlex}>
+            <Button
+              title="Reset"
+              variant="outline"
+              color={colors.muted}
+              onPress={() => {
+                setStartDate(null);
+                setEndDate(null);
+              }}
+            />
+          </View>
+          <View style={styles.actionFlex}>
+            <Button title="Batal" variant="outline" onPress={onClose} />
+          </View>
+          <View style={styles.actionFlex}>
+            <MorphButton
+              label="Simpan"
+              successLabel="OK"
+              state={saveState}
+              backgroundColor={ACCENT}
+              successColor="#2F6F4E"
+              errorColor={colors.danger}
+              textColor={colors.textLight}
+              style={styles.saveMorphBtn}
+              onPress={() => void handleConfirm()}
+            />
           </View>
         </View>
       </View>
-    </Modal>
+    </MotionModal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(14, 33, 61, 0.55)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 16,
-  },
   dialog: {
-    width: '100%',
-    maxWidth: 420,
     backgroundColor: colors.card,
-    borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 16,
+  },
+  dialogInner: {
     gap: 12,
-    elevation: 10,
   },
   topRow: {
     flexDirection: 'row',
@@ -433,5 +436,10 @@ const styles = StyleSheet.create({
   },
   actionFlex: {
     flex: 1,
+  },
+  saveMorphBtn: {
+    minHeight: 46,
+    borderRadius: 10,
+    paddingHorizontal: 10,
   },
 });

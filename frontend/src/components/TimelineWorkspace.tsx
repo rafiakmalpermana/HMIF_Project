@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { MotionFadeSlide, MotionListItem, RollingNumber } from '../../components/motion';
 import { formatDateTime, fromApiDate } from '../date';
 import { colors, statusInfo } from '../theme';
 import type { Category, Task } from '../types';
@@ -150,7 +151,7 @@ export default function TimelineWorkspace({
           ))}
         </View>
 
-        <View style={styles.grid}>
+        <MotionFadeSlide key={`${viewYear}-${viewMonth}`} variant="section" style={styles.grid}>
           {weeks.map((week, rowIdx) => (
             <View key={rowIdx} style={styles.weekRow}>
               {week.map((ymd, colIdx) => {
@@ -204,7 +205,7 @@ export default function TimelineWorkspace({
               })}
             </View>
           ))}
-        </View>
+        </MotionFadeSlide>
 
         <View style={styles.legendRow}>
           <View style={styles.legendItem}>
@@ -225,9 +226,14 @@ export default function TimelineWorkspace({
               <Text style={styles.sectionKicker}>
                 {viewMode === 'all' ? 'SEMUA TIMELINE PROKER' : 'AGENDA TANGGAL TERPILIH'}
               </Text>
-              <Text style={styles.agendaTitle}>
-                {viewMode === 'all' ? `${timelines.length} Tahapan Terjadwal` : formatShortDate(selectedDate)}
-              </Text>
+              {viewMode === 'all' ? (
+                <View style={styles.agendaCountRow}>
+                  <RollingNumber value={timelines.length} fontSize={17} textStyle={styles.agendaTitle} />
+                  <Text style={styles.agendaTitle}> Tahapan Terjadwal</Text>
+                </View>
+              ) : (
+                <Text style={styles.agendaTitle}>{formatShortDate(selectedDate)}</Text>
+              )}
             </View>
 
             <View style={styles.modeSwitch}>
@@ -246,74 +252,81 @@ export default function TimelineWorkspace({
             </View>
           </View>
 
-          {displayedTimelines.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <Text style={styles.emptyText}>
-                {viewMode === 'all'
-                  ? 'Belum ada Timeline Program Kerja. Tambahkan lewat Kelola Kategori.'
-                  : 'Tidak ada jadwal timeline pada tanggal ini.'}
-              </Text>
-              {viewMode === 'all' && (
-                <Button title="Tambah Timeline" color={colors.crimson} onPress={onManageCategories} />
-              )}
-            </View>
-          ) : (
-            <View style={styles.timelineList}>
-              {displayedTimelines.map((item) => {
-                const accent = colorMap.get(item.id) ?? colors.crimson;
-                const range = formatTimelineRange(item.start_date, item.end_date);
-                const relatedCount = tasks.filter((t) => t.category_id === item.id).length;
+          <MotionFadeSlide key={`tl-${viewMode}-${selectedDate}`} variant="section">
+            {displayedTimelines.length === 0 ? (
+              <View style={styles.emptyBox}>
+                <Text style={styles.emptyText}>
+                  {viewMode === 'all'
+                    ? 'Belum ada Timeline Program Kerja. Tambahkan lewat Kelola Kategori.'
+                    : 'Tidak ada jadwal timeline pada tanggal ini.'}
+                </Text>
+                {viewMode === 'all' && (
+                  <Button title="Tambah Timeline" color={colors.crimson} onPress={onManageCategories} />
+                )}
+              </View>
+            ) : (
+              <View style={styles.timelineList}>
+                {displayedTimelines.map((item, idx) => {
+                  const accent = colorMap.get(item.id) ?? colors.crimson;
+                  const range = formatTimelineRange(item.start_date, item.end_date);
+                  const relatedCount = tasks.filter((t) => t.category_id === item.id).length;
 
-                return (
-                  <View key={item.id} style={[styles.timelineItem, { borderLeftColor: accent }]}>
-                    <View style={styles.timelineItemInfo}>
-                      <Text style={styles.timelineItemName}>{item.name}</Text>
-                      <Text style={styles.timelineItemDate}>{range ?? 'Jadwal belum diatur'}</Text>
-                      <Text style={styles.timelineItemCount}>{relatedCount} tugas terkait</Text>
-                    </View>
-                    <Pressable onPress={() => onEditCalendar(item)} style={styles.editScheduleBtn}>
-                      <Ionicons name="calendar-outline" size={14} color={colors.navy} />
-                      <Text style={styles.editScheduleText}>Atur</Text>
-                    </Pressable>
-                  </View>
-                );
-              })}
-            </View>
-          )}
+                  return (
+                    <MotionListItem key={item.id} index={idx} staggerStepMs={35}>
+                      <View style={[styles.timelineItem, { borderLeftColor: accent }]}>
+                        <View style={styles.timelineItemInfo}>
+                          <Text style={styles.timelineItemName}>{item.name}</Text>
+                          <Text style={styles.timelineItemDate}>{range ?? 'Jadwal belum diatur'}</Text>
+                          <Text style={styles.timelineItemCount}>{relatedCount} tugas terkait</Text>
+                        </View>
+                        <Pressable onPress={() => onEditCalendar(item)} style={styles.editScheduleBtn}>
+                          <Ionicons name="calendar-outline" size={14} color={colors.navy} />
+                          <Text style={styles.editScheduleText}>Atur</Text>
+                        </Pressable>
+                      </View>
+                    </MotionListItem>
+                  );
+                })}
+              </View>
+            )}
+          </MotionFadeSlide>
         </View>
 
         <View style={[ui.card, styles.agendaCard]}>
           <Text style={styles.sectionKicker}>TUGAS TIMELINE</Text>
-          {displayedTasks.length === 0 ? (
-            <Text style={styles.emptyText}>
-              {viewMode === 'all'
-                ? 'Belum ada tugas di kategori Timeline Program Kerja.'
-                : 'Tidak ada deadline tugas pada tanggal ini.'}
-            </Text>
-          ) : (
-            <View style={styles.taskMiniList}>
-              {displayedTasks.map((task) => {
-                const status = statusInfo[task.status];
-                return (
-                  <Pressable
-                    key={task.id}
-                    onPress={() => onSelectTask(task)}
-                    style={({ pressed }) => [styles.taskMiniCard, pressed && ui.pressed]}
-                  >
-                    <View style={styles.taskMiniTop}>
-                      <Text style={styles.taskMiniTitle} numberOfLines={1}>
-                        {task.title}
-                      </Text>
-                      <Badge label={status.label} color={status.color} />
-                    </View>
-                    <Text style={styles.taskMiniMeta}>
-                      {task.category_name} • {formatDateTime(fromApiDate(task.deadline))}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          )}
+          <MotionFadeSlide key={`tk-${viewMode}-${selectedDate}`} variant="section">
+            {displayedTasks.length === 0 ? (
+              <Text style={styles.emptyText}>
+                {viewMode === 'all'
+                  ? 'Belum ada tugas di kategori Timeline Program Kerja.'
+                  : 'Tidak ada deadline tugas pada tanggal ini.'}
+              </Text>
+            ) : (
+              <View style={styles.taskMiniList}>
+                {displayedTasks.map((task, idx) => {
+                  const status = statusInfo[task.status];
+                  return (
+                    <MotionListItem key={task.id} index={idx} staggerStepMs={35}>
+                      <Pressable
+                        onPress={() => onSelectTask(task)}
+                        style={({ pressed }) => [styles.taskMiniCard, pressed && ui.pressed]}
+                      >
+                        <View style={styles.taskMiniTop}>
+                          <Text style={styles.taskMiniTitle} numberOfLines={1}>
+                            {task.title}
+                          </Text>
+                          <Badge label={status.label} color={status.color} />
+                        </View>
+                        <Text style={styles.taskMiniMeta}>
+                          {task.category_name} • {formatDateTime(fromApiDate(task.deadline))}
+                        </Text>
+                      </Pressable>
+                    </MotionListItem>
+                  );
+                })}
+              </View>
+            )}
+          </MotionFadeSlide>
         </View>
       </View>
     </View>
@@ -495,11 +508,15 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 140,
   },
+  agendaCountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 2,
+  },
   agendaTitle: {
     fontSize: 17,
     fontWeight: '800',
     color: colors.navy,
-    marginTop: 2,
   },
   modeSwitch: {
     flexDirection: 'row',

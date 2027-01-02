@@ -38,7 +38,8 @@ export default function EditTaskScreen() {
   const submit = async (input: TaskInput, photo: PickedPhoto | null) => {
     const result = await dispatch(updateTask({ id, body: input }));
     if (!updateTask.fulfilled.match(result)) {
-      return showAlert('Gagal menyimpan', result.payload ?? 'Coba lagi');
+      showAlert('Gagal menyimpan', result.payload ?? 'Coba lagi');
+      throw new Error(result.payload ?? 'Gagal menyimpan');
     }
 
     const problems: string[] = [];
@@ -51,10 +52,11 @@ export default function EditTaskScreen() {
       }
     }
 
-    if (router.canGoBack()) router.back();
-    else router.replace('/');
-
-    if (problems.length) showAlert('Perubahan tersimpan dengan catatan', problems.join('\n'));
+    setTimeout(() => {
+      if (router.canGoBack()) router.back();
+      else router.replace('/');
+      if (problems.length) showAlert('Perubahan tersimpan dengan catatan', problems.join('\n'));
+    }, 360);
   };
 
   return <TaskForm task={task} submitLabel="Simpan Perubahan" onSubmit={submit} />;

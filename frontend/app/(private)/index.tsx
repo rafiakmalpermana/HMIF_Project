@@ -11,13 +11,20 @@ import {
   View,
 } from 'react-native';
 
+import {
+  AnimatedCategoryTabs,
+  MotionFadeSlide,
+  MotionListItem,
+  RollingNumber,
+} from '../../components/motion';
+import type { CategoryTabItem } from '../../components/motion';
 import AppLayout, { type NavKey } from '../../src/components/AppLayout';
 import CalendarModal, { formatTimelineRange } from '../../src/components/CalendarModal';
 import CategoryModal from '../../src/components/CategoryModal';
 import TaskCard from '../../src/components/TaskCard';
 import TaskDetailPanel from '../../src/components/TaskDetailPanel';
 import TimelineWorkspace from '../../src/components/TimelineWorkspace';
-import { Button, Chip, ErrorBox, ui } from '../../src/components/ui';
+import { Button, ErrorBox, ui } from '../../src/components/ui';
 import { formatDay, fromApiDate } from '../../src/date';
 import { confirmAction, showAlert } from '../../src/dialog';
 import { applyReminder, cancelReminder } from '../../src/notifications';
@@ -132,6 +139,35 @@ export default function HomeScreen() {
     return { total, inProgress, done, nearestLabel, nearestSub };
   }, [filteredTasks]);
 
+  const statusTabItems = useMemo<CategoryTabItem[]>(
+    () => [
+      { id: 'all', label: 'Semua Status', color: colors.navy },
+      ...TASK_STATUSES.map((key) => ({
+        id: key,
+        label: statusInfo[key].label,
+        color: statusInfo[key].color,
+      })),
+    ],
+    []
+  );
+
+  const categoryTabItems = useMemo<CategoryTabItem[]>(() => {
+    if (!activeType) return [];
+    const accent = typeInfo[activeType].color;
+    return [
+      { id: 'all', label: 'Semua', color: accent },
+      ...visibleCategories.map((category) => {
+        const range =
+          category.type === 'timeline_proker' ? formatTimelineRange(category.start_date, category.end_date) : null;
+        return {
+          id: String(category.id),
+          label: range ? `${category.name} (${range})` : category.name,
+          color: accent,
+        };
+      }),
+    ];
+  }, [activeType, visibleCategories]);
+
   const hasActiveFilter = Boolean(activeType || categoryId || status || keyword);
 
   const handleSelectNav = (nextNav: NavKey) => {
@@ -177,6 +213,7 @@ export default function HomeScreen() {
     const result = await dispatch(updateTask({ id: task.id, body: { status: nextStatus } }));
     if (updateTask.fulfilled.match(result)) {
       await applyReminder(result.payload);
+      void loadTasks();
     } else {
       showAlert('Gagal Mengubah Status', result.payload ?? 'Status tugas tidak berubah.');
     }
@@ -221,6 +258,7 @@ export default function HomeScreen() {
 
   const pageMeta = PAGE_TITLES[activeNav];
   const bentoCardBasis = isWideDesktop ? styles.bentoCol4 : styles.bentoCol2;
+  const donePercent = stats.total > 0 ? Math.round((stats.done / stats.total) * 100) : 0;
 
   return (
     <AppLayout
@@ -243,46 +281,58 @@ export default function HomeScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
       >
         <View style={styles.bentoGrid}>
-          <View style={[styles.bentoItem, bentoCardBasis]}>
+          <MotionListItem index={0} style={[styles.bentoItem, bentoCardBasis]} disableExit disableLayout>
             <View style={[ui.card, styles.bentoCard, { borderTopColor: colors.navy }]}>
               <View style={styles.bentoTop}>
                 <Text style={styles.bentoLabel}>Total Program / Tugas</Text>
                 <Ionicons name="layers-outline" size={18} color={colors.navy} />
               </View>
-              <Text style={[styles.bentoValue, { color: colors.navy }]}>{stats.total}</Text>
+              <RollingNumber
+                value={stats.total}
+                fontSize={28}
+                textStyle={[styles.bentoValue, { color: colors.navy }]}
+              />
               <Text style={styles.bentoSub} numberOfLines={1}>
                 {activeType ? `Kategori ${typeInfo[activeType].label}` : 'Seluruh kategori aktif'}
               </Text>
             </View>
-          </View>
+          </MotionListItem>
 
-          <View style={[styles.bentoItem, bentoCardBasis]}>
+          <MotionListItem index={1} style={[styles.bentoItem, bentoCardBasis]} disableExit disableLayout>
             <View style={[ui.card, styles.bentoCard, { borderTopColor: colors.gold }]}>
               <View style={styles.bentoTop}>
                 <Text style={styles.bentoLabel}>Sedang Berjalan</Text>
                 <Ionicons name="time-outline" size={18} color={colors.gold} />
               </View>
-              <Text style={[styles.bentoValue, { color: colors.gold }]}>{stats.inProgress}</Text>
+              <RollingNumber
+                value={stats.inProgress}
+                fontSize={28}
+                textStyle={[styles.bentoValue, { color: colors.gold }]}
+              />
               <Text style={styles.bentoSub} numberOfLines={1}>
                 Dalam proses pengerjaan
               </Text>
             </View>
-          </View>
+          </MotionListItem>
 
-          <View style={[styles.bentoItem, bentoCardBasis]}>
+          <MotionListItem index={2} style={[styles.bentoItem, bentoCardBasis]} disableExit disableLayout>
             <View style={[ui.card, styles.bentoCard, { borderTopColor: colors.maroon }]}>
               <View style={styles.bentoTop}>
                 <Text style={styles.bentoLabel}>Selesai</Text>
                 <Ionicons name="checkmark-circle-outline" size={18} color={colors.maroon} />
               </View>
-              <Text style={[styles.bentoValue, { color: colors.maroon }]}>{stats.done}</Text>
+              <RollingNumber
+                value={stats.done}
+                fontSize={28}
+                textStyle={[styles.bentoValue, { color: colors.maroon }]}
+              />
               <Text style={styles.bentoSub} numberOfLines={1}>
-                {stats.total > 0 ? `${Math.round((stats.done / stats.total) * 100)}% tercapai` : 'Belum ada selesai'}
+                {stats.total > 0 ? `${donePercent}% tercapai` : 'Belum ada selesai'}
               </Text>
             </View>
-          </View>
+          </MotionListItem>
 
-          <View style={[styles.bentoItem, bentoCardBasis]}>
+          <MotionListItem index={3} style={[styles.bentoItem, bentoCardBasis]} disableExit disableLayout>
             <View style={[ui.card, styles.bentoCard, { borderTopColor: colors.crimson }]}>
               <View style={styles.bentoTop}>
                 <Text style={styles.bentoLabel}>Agenda Terdekat</Text>
@@ -295,134 +345,127 @@ export default function HomeScreen() {
                 {stats.nearestSub}
               </Text>
             </View>
-          </View>
+          </MotionListItem>
         </View>
 
         {error && <ErrorBox message={error} onRetry={loadTasks} />}
         {loading && !refreshing && <ActivityIndicator color={colors.navy} style={styles.spinner} />}
 
-        {activeNav === 'timeline_proker' ? (
-          <TimelineWorkspace
-            timelines={timelineCategories}
-            tasks={filteredTasks}
-            isDesktop={isDesktop}
-            onEditCalendar={(category) => setCalendarCategory(category)}
-            onManageCategories={() => setManaging(true)}
-            onSelectTask={(task) => handleOpenTaskFull(task)}
-          />
-        ) : (
-          <>
-            <View style={[ui.card, styles.filterPanel]}>
-              {activeType && (
-                <View style={styles.filterGroup}>
-                  <Text style={[styles.filterHeading, { color: typeInfo[activeType].color }]}>
-                    Filter {typeInfo[activeType].label}
-                  </Text>
-                  {visibleCategories.length > 0 ? (
-                    <View style={ui.row}>
-                      <Chip
-                        label="Semua"
-                        color={typeInfo[activeType].color}
-                        active={!categoryId}
-                        onPress={() => setCategoryId(undefined)}
+        <MotionFadeSlide key={activeNav} variant="section" style={styles.navContentWrap}>
+          {activeNav === 'timeline_proker' ? (
+            <TimelineWorkspace
+              timelines={timelineCategories}
+              tasks={filteredTasks}
+              isDesktop={isDesktop}
+              onEditCalendar={(category) => setCalendarCategory(category)}
+              onManageCategories={() => setManaging(true)}
+              onSelectTask={(task) => handleOpenTaskFull(task)}
+            />
+          ) : (
+            <>
+              <View style={[ui.card, styles.filterPanel]}>
+                {activeType && (
+                  <View style={styles.filterGroup}>
+                    <Text style={[styles.filterHeading, { color: typeInfo[activeType].color }]}>
+                      Filter {typeInfo[activeType].label}
+                    </Text>
+                    {visibleCategories.length > 0 ? (
+                      <AnimatedCategoryTabs
+                        key={activeType}
+                        items={categoryTabItems}
+                        activeId={categoryId ? String(categoryId) : 'all'}
+                        onSelect={(id) => setCategoryId(id === 'all' ? undefined : Number(id))}
+                        activeColor={typeInfo[activeType].color}
+                        activeTextColor={colors.textLight}
+                        inactiveTextColor={colors.navy}
+                        trackBackgroundColor={colors.bg}
                       />
-                      {visibleCategories.map((category) => {
-                        const range =
-                          category.type === 'timeline_proker'
-                            ? formatTimelineRange(category.start_date, category.end_date)
-                            : null;
-                        return (
-                          <Chip
-                            key={category.id}
-                            label={range ? `${category.name} (${range})` : category.name}
-                            color={typeInfo[activeType].color}
-                            active={categoryId === category.id}
-                            onPress={() => setCategoryId(category.id)}
-                          />
-                        );
-                      })}
-                    </View>
-                  ) : (
-                    <Text style={styles.filterEmpty}>
-                      Belum ada {typeInfo[activeType].label.toLowerCase()}. Tambahkan lewat Kelola Kategori.
-                    </Text>
-                  )}
-                </View>
-              )}
-
-              <View style={styles.filterGroup}>
-                <Text style={styles.filterHeading}>Status Pengerjaan</Text>
-                <View style={ui.row}>
-                  <Chip
-                    label="Semua Status"
-                    color={colors.muted}
-                    active={!status}
-                    onPress={() => setStatus(undefined)}
-                  />
-                  {TASK_STATUSES.map((key) => (
-                    <Chip
-                      key={key}
-                      label={statusInfo[key].label}
-                      color={statusInfo[key].color}
-                      active={status === key}
-                      onPress={() => setStatus(key)}
-                    />
-                  ))}
-                </View>
-              </View>
-            </View>
-
-            <View style={[styles.workspace, isDesktop && styles.workspaceDesktop]}>
-              <View style={[styles.listPane, isDesktop && styles.listPaneDesktop]}>
-                <View style={styles.listHeaderRow}>
-                  <Text style={styles.listSectionTitle}>Daftar Tugas ({filteredTasks.length})</Text>
-                </View>
-
-                {!loading && !error && filteredTasks.length === 0 ? (
-                  <View style={[ui.card, styles.emptyCard]}>
-                    <Ionicons name="clipboard-outline" size={32} color={colors.gold} />
-                    <Text style={styles.emptyTitle}>
-                      {hasActiveFilter ? 'Tidak ada tugas yang sesuai' : 'Belum ada tugas'}
-                    </Text>
-                    <Text style={styles.emptyDesc}>
-                      {hasActiveFilter
-                        ? 'Coba ubah filter kategori, status, atau kata kunci pencarian.'
-                        : 'Mulai dengan menambahkan tugas atau program kerja baru.'}
-                    </Text>
-                    {!hasActiveFilter && (
-                      <View style={styles.emptyBtn}>
-                        <Button title="Tambah Tugas" color={colors.crimson} onPress={() => router.push('/create')} />
-                      </View>
+                    ) : (
+                      <Text style={styles.filterEmpty}>
+                        Belum ada {typeInfo[activeType].label.toLowerCase()}. Tambahkan lewat Kelola Kategori.
+                      </Text>
                     )}
                   </View>
-                ) : (
-                  filteredTasks.map((task) => (
-                    <TaskCard
-                      key={task.id}
-                      task={task}
-                      selected={isDesktop && selectedTask?.id === task.id}
-                      onPress={() => handlePressTask(task)}
-                    />
-                  ))
                 )}
-              </View>
 
-              {isDesktop && (
-                <View style={styles.detailPaneDesktop}>
-                  <TaskDetailPanel
-                    task={selectedTask}
-                    busy={busyDetail}
-                    onToggleDone={(task) => void handleToggleDone(task)}
-                    onEdit={(task) => router.push({ pathname: '/task/edit/[id]', params: { id: String(task.id) } })}
-                    onDelete={handleDeleteTask}
-                    onOpenFull={handleOpenTaskFull}
-                    onCreateTask={() => router.push('/create')}
+                <View style={styles.filterGroup}>
+                  <Text style={styles.filterHeading}>Status Pengerjaan</Text>
+                  <AnimatedCategoryTabs
+                    items={statusTabItems}
+                    activeId={status ?? 'all'}
+                    onSelect={(id) => setStatus(id === 'all' ? undefined : (id as Status))}
+                    activeColor={colors.navy}
+                    activeTextColor={colors.textLight}
+                    inactiveTextColor={colors.navy}
+                    trackBackgroundColor={colors.bg}
                   />
                 </View>
-              )}
-            </View>
-          </>
-        )}
+              </View>
+
+              <View style={[styles.workspace, isDesktop && styles.workspaceDesktop]}>
+                <View style={[styles.listPane, isDesktop && styles.listPaneDesktop]}>
+                  <View style={styles.listHeaderRow}>
+                    <View style={styles.listTitleRow}>
+                      <Text style={styles.listSectionTitle}>Daftar Tugas (</Text>
+                      <RollingNumber
+                        value={filteredTasks.length}
+                        fontSize={15}
+                        textStyle={styles.listSectionTitle}
+                      />
+                      <Text style={styles.listSectionTitle}>)</Text>
+                    </View>
+                  </View>
+
+                  {!loading && !error && filteredTasks.length === 0 ? (
+                    <MotionFadeSlide variant="section">
+                      <View style={[ui.card, styles.emptyCard]}>
+                        <Ionicons name="clipboard-outline" size={32} color={colors.gold} />
+                        <Text style={styles.emptyTitle}>
+                          {hasActiveFilter ? 'Tidak ada tugas yang sesuai' : 'Belum ada tugas'}
+                        </Text>
+                        <Text style={styles.emptyDesc}>
+                          {hasActiveFilter
+                            ? 'Coba ubah filter kategori, status, atau kata kunci pencarian.'
+                            : 'Mulai dengan menambahkan tugas atau program kerja baru.'}
+                        </Text>
+                        {!hasActiveFilter && (
+                          <View style={styles.emptyBtn}>
+                            <Button title="Tambah Tugas" color={colors.crimson} onPress={() => router.push('/create')} />
+                          </View>
+                        )}
+                      </View>
+                    </MotionFadeSlide>
+                  ) : (
+                    filteredTasks.map((task, index) => (
+                      <MotionListItem key={task.id} index={index}>
+                        <TaskCard
+                          task={task}
+                          selected={isDesktop && selectedTask?.id === task.id}
+                          onPress={() => handlePressTask(task)}
+                          onToggleDone={(item) => void handleToggleDone(item)}
+                        />
+                      </MotionListItem>
+                    ))
+                  )}
+                </View>
+
+                {isDesktop && (
+                  <View style={styles.detailPaneDesktop}>
+                    <TaskDetailPanel
+                      task={selectedTask}
+                      busy={busyDetail}
+                      onToggleDone={(task) => void handleToggleDone(task)}
+                      onEdit={(task) => router.push({ pathname: '/task/edit/[id]', params: { id: String(task.id) } })}
+                      onDelete={handleDeleteTask}
+                      onOpenFull={handleOpenTaskFull}
+                      onCreateTask={() => router.push('/create')}
+                    />
+                  </View>
+                )}
+              </View>
+            </>
+          )}
+        </MotionFadeSlide>
       </ScrollView>
 
       <CategoryModal
@@ -459,6 +502,9 @@ const styles = StyleSheet.create({
     padding: 24,
     paddingBottom: 48,
     gap: 20,
+  },
+  navContentWrap: {
+    gap: 16,
   },
   bentoGrid: {
     flexDirection: 'row',
@@ -549,6 +595,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 10,
+  },
+  listTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   listSectionTitle: {
     fontSize: 15,
