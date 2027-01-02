@@ -4,6 +4,7 @@ import { api, errorMessage } from '../../src/api';
 import TaskForm from '../../src/components/TaskForm';
 import { showAlert } from '../../src/dialog';
 import { applyReminder } from '../../src/notifications';
+import { fetchCategories } from '../../src/store/categorySlice';
 import { useAppDispatch } from '../../src/store/hooks';
 import { createTask, syncTask } from '../../src/store/taskSlice';
 import type { PickedPhoto, TaskInput } from '../../src/types';
@@ -19,6 +20,7 @@ export default function CreateTaskScreen() {
       throw new Error(result.payload ?? 'Gagal menyimpan');
     }
 
+    void dispatch(fetchCategories());
     const problems: string[] = [];
     if (!(await applyReminder(result.payload))) problems.push('Pengingat gagal dijadwalkan.');
     if (photo) {

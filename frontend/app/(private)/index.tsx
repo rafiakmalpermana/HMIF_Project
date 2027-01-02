@@ -80,9 +80,10 @@ export default function HomeScreen() {
     return () => clearTimeout(timer);
   }, [search]);
 
+  // Ambil semua status untuk menu/pencarian aktif agar statistik Bento Grid tetap akurat & pindah tab status berlangsung instan
   const loadTasks = useCallback(
-    () => dispatch(fetchTasks({ type: activeType, status, search: keyword || undefined })),
-    [dispatch, activeType, status, keyword]
+    () => dispatch(fetchTasks({ type: activeType, search: keyword || undefined })),
+    [dispatch, activeType, keyword]
   );
 
   useFocusEffect(
@@ -123,16 +124,21 @@ export default function HomeScreen() {
     [categories]
   );
 
-  const filteredTasks = useMemo(
+  // Tugas dalam menu & sub-kategori aktif (sebelum dipotong filter status) untuk statistik Bento Grid & hitungan tab
+  const sectionTasks = useMemo(
     () =>
       items.filter((task) => {
         const taskCats = getTaskCategories(task);
         if (activeType && !taskCats.some((c) => c.type === activeType)) return false;
         if (categoryId && !taskCats.some((c) => c.id === categoryId)) return false;
-        if (status && task.status !== status) return false;
         return true;
       }),
-    [items, activeType, categoryId, status]
+    [items, activeType, categoryId]
+  );
+
+  const filteredTasks = useMemo(
+    () => (status ? sectionTasks.filter((task) => task.status === status) : sectionTasks),
+    [sectionTasks, status]
   );
 
   const selectedTask = useMemo(() => {
@@ -141,12 +147,13 @@ export default function HomeScreen() {
   }, [filteredTasks, selectedTaskId]);
 
   const stats = useMemo(() => {
-    const total = filteredTasks.length;
-    const inProgress = filteredTasks.filter((t) => t.status === 'in_progress').length;
-    const done = filteredTasks.filter((t) => t.status === 'done').length;
+    const total = sectionTasks.length;
+    const todo = sectionTasks.filter((t) => t.status === 'todo').length;
+    const inProgress = sectionTasks.filter((t) => t.status === 'in_progress').length;
+    const done = sectionTasks.filter((t) => t.status === 'done').length;
 
     const now = Date.now();
-    const upcoming = filteredTasks
+    const upcoming = sectionTasks
       .filter((t) => t.status !== 'done')
       .map((t) => ({ task: t, ms: fromApiDate(t.deadline).getTime() }))
       .sort((a, b) => a.ms - b.ms);
@@ -155,19 +162,20 @@ export default function HomeScreen() {
     const nearestLabel = nearest ? formatDay(fromApiDate(nearest.task.deadline)) : 'Tidak ada';
     const nearestSub = nearest ? nearest.task.title : 'Semua agenda beres';
 
-    return { total, inProgress, done, nearestLabel, nearestSub };
-  }, [filteredTasks]);
+    return { total, todo, inProgress, done, nearestLabel, nearestSub };
+  }, [sectionTasks]);
 
   const statusTabItems = useMemo<CategoryTabItem[]>(
     () => [
-      { id: 'all', label: 'Semua Status', color: colors.navy },
+      { id: 'all', label: 'Semua Status', count: stats.total, color: colors.navy },
       ...TASK_STATUSES.map((key) => ({
         id: key,
         label: statusInfo[key].label,
+        count: key === 'todo' ? stats.todo : key === 'in_progress' ? stats.inProgress : stats.done,
         color: statusInfo[key].color,
       })),
     ],
-    []
+    [stats.total, stats.todo, stats.inProgress, stats.done]
   );
 
   const categoryTabItems = useMemo<CategoryTabItem[]>(() => {
@@ -252,19 +260,21 @@ export default function HomeScreen() {
     handleOpenTaskFull(task);
   };
 
-  const handleToggleDone = async (task: Task) => {
+  const handleChangeStatus = async (task: Task, nextStatus: Status) => {
+    if (nextStatus === task.status) return;
     setBusyDetail(true);
-    const nextStatus: Status = task.status === 'done' ? 'todo' : 'done';
     const result = await dispatch(updateTask({ id: task.id, body: { status: nextStatus } }));
     if (updateTask.fulfilled.match(result)) {
       await applyReminder(result.payload);
-      if (status && result.payload.status !== status) {
-        void loadTasks();
-      }
     } else {
       showAlert('Gagal Mengubah Status', result.payload ?? 'Status tugas tidak berubah.');
     }
     setBusyDetail(false);
+  };
+
+  const handleToggleDone = async (task: Task) => {
+    const nextStatus: Status = task.status === 'done' ? 'todo' : 'done';
+    await handleChangeStatus(task, nextStatus);
   };
 
   const handleDeleteTask = (task: Task) => {
@@ -287,21 +297,30 @@ export default function HomeScreen() {
   const handleSaveTimelineCalendar = async ({
     startDate,
     endDate,
+    syncTaskDeadlines,
   }: {
     startDate: string | null;
     endDate: string | null;
+    syncTaskDeadlines?: boolean;
   }) => {
     if (!calendarCategory) return;
     const result = await dispatch(
       updateCategory({
         id: calendarCategory.id,
-        body: { start_date: startDate, end_date: endDate },
+        body: {
+          start_date: startDate,
+          end_date: endDate,
+          sync_task_deadlines: Boolean(syncTaskDeadlines),
+        },
       })
     );
     if (!updateCategory.fulfilled.match(result)) {
       const msg = result.payload ?? 'Jadwal timeline tidak tersimpan.';
       showAlert('Gagal Menyimpan', msg);
       throw new Error(msg);
+    }
+    if (syncTaskDeadlines) {
+      void loadTasks();
     }
   };
 
@@ -351,7 +370,7 @@ export default function HomeScreen() {
           <MotionListItem index={1} style={[styles.bentoItem, bentoCardBasis]} disableExit disableLayout>
             <View style={[ui.card, styles.bentoCard, { borderTopColor: colors.gold }]}>
               <View style={styles.bentoTop}>
-                <Text style={styles.bentoLabel}>Sedang Berjalan</Text>
+                <Text style={styles.bentoLabel}>Sedang Dikerjakan</Text>
                 <Ionicons name="time-outline" size={18} color={colors.gold} />
               </View>
               <RollingNumber
@@ -571,6 +590,7 @@ export default function HomeScreen() {
                       activeType={activeType}
                       busy={busyDetail}
                       onToggleDone={(task) => void handleToggleDone(task)}
+                      onChangeStatus={(task, next) => void handleChangeStatus(task, next)}
                       onEdit={(task) => router.push({ pathname: '/task/edit/[id]', params: { id: String(task.id) } })}
                       onDelete={handleDeleteTask}
                       onOpenFull={handleOpenTaskFull}
@@ -598,6 +618,7 @@ export default function HomeScreen() {
         title={calendarCategory ? calendarCategory.name : 'Atur Jadwal Timeline'}
         initialStart={calendarCategory?.start_date}
         initialEnd={calendarCategory?.end_date}
+        showSyncTasks
         onClose={() => setCalendarCategory(null)}
         onSave={handleSaveTimelineCalendar}
       />

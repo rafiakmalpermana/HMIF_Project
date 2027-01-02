@@ -7,6 +7,7 @@ import TaskForm from '../../../../src/components/TaskForm';
 import { ErrorBox, ui } from '../../../../src/components/ui';
 import { showAlert } from '../../../../src/dialog';
 import { applyReminder } from '../../../../src/notifications';
+import { fetchCategories } from '../../../../src/store/categorySlice';
 import { useAppDispatch } from '../../../../src/store/hooks';
 import { syncTask, updateTask } from '../../../../src/store/taskSlice';
 import { colors } from '../../../../src/theme';
@@ -48,6 +49,7 @@ export default function EditTaskScreen() {
       throw new Error(result.payload ?? 'Gagal menyimpan');
     }
 
+    void dispatch(fetchCategories());
     const problems: string[] = [];
     if (!(await applyReminder(result.payload))) problems.push('Pengingat gagal dijadwalkan.');
     if (photo) {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { MorphButton, MotionFadeSlide, MotionModal } from '../../components/motion';
 import { useSafeTimeout } from '../../constants/motion';
@@ -69,6 +69,7 @@ export default function CalendarModal({
   title = 'Atur Kalender Timeline',
   initialStart,
   initialEnd,
+  showSyncTasks = false,
   onClose,
   onSave,
 }: {
@@ -76,14 +77,20 @@ export default function CalendarModal({
   title?: string;
   initialStart?: string | null;
   initialEnd?: string | null;
+  showSyncTasks?: boolean;
   onClose: () => void;
-  onSave: (range: { startDate: string | null; endDate: string | null }) => void | Promise<void>;
+  onSave: (range: {
+    startDate: string | null;
+    endDate: string | null;
+    syncTaskDeadlines?: boolean;
+  }) => void | Promise<void>;
 }) {
   const today = todayYmd();
   const [startDate, setStartDate] = useState<string | null>(initialStart ?? null);
   const [endDate, setEndDate] = useState<string | null>(initialEnd ?? null);
   const [viewYear, setViewYear] = useState(() => new Date().getFullYear());
   const [viewMonth, setViewMonth] = useState(() => new Date().getMonth());
+  const [syncTaskDeadlines, setSyncTaskDeadlines] = useState(true);
   const [saveState, setSaveState] = useState<MorphButtonState>('idle');
   const { schedule, clearAll } = useSafeTimeout();
 
@@ -92,6 +99,7 @@ export default function CalendarModal({
 
     clearAll();
     setSaveState('idle');
+    setSyncTaskDeadlines(true);
     const cleanStart = initialStart ? initialStart.slice(0, 10) : null;
     const cleanEnd = initialEnd ? initialEnd.slice(0, 10) : cleanStart;
     setStartDate(cleanStart);
@@ -160,6 +168,7 @@ export default function CalendarModal({
       await onSave({
         startDate,
         endDate: startDate ? (endDate ?? startDate) : null,
+        syncTaskDeadlines: showSyncTasks ? syncTaskDeadlines : false,
       });
       setSaveState('success');
       schedule(() => {
@@ -257,6 +266,18 @@ export default function CalendarModal({
             <Text style={styles.summaryValue}>{effectiveEnd ? formatShortDate(effectiveEnd) : 'Belum dipilih'}</Text>
           </View>
         </View>
+
+        {showSyncTasks && Boolean(startDate) && (
+          <View style={styles.syncRow}>
+            <View style={styles.syncTextWrap}>
+              <Text style={styles.syncLabel}>Sinkronkan deadline tugas terkait</Text>
+              <Text style={styles.syncHint}>
+                Tanggal deadline tugas di timeline ini mengikuti tanggal selesai (jam tetap).
+              </Text>
+            </View>
+            <Switch value={syncTaskDeadlines} onValueChange={setSyncTaskDeadlines} />
+          </View>
+        )}
 
         <View style={styles.actions}>
           <View style={styles.actionFlex}>
@@ -432,6 +453,32 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.navy,
     marginTop: 2,
+  },
+  syncRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: colors.goldSoft,
+    borderWidth: 1,
+    borderColor: colors.gold,
+  },
+  syncTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  syncLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.navy,
+  },
+  syncHint: {
+    fontSize: 11,
+    color: colors.muted,
+    lineHeight: 15,
   },
   actions: {
     flexDirection: 'row',

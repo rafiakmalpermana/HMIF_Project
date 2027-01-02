@@ -164,6 +164,60 @@ async function findDetail(id, userId) {
   return enriched[0];
 }
 
+
+/**
+ * Menyinkronkan jadwal kalender kategori bertipe timeline_proker ketika deadline tugas dibuat/diubah:
+ * - Jika jadwal timeline belum diatur -> isi otomatis dari tanggal deadline tugas
+ * - Jika timeline hanya memiliki 1 tugas terkait -> sesuaikan tanggal selesai (atau tanggal tunggal) mengikuti deadline baru
+ * - Jika timeline memiliki >1 tugas -> perluas rentang jadwal bila deadline keluar dari [start_date, end_date]
+ */
+async function syncTimelineCalendarFromTask(conn, taskId, userId, deadlineStr) {
+  const deadlineDate = String(deadlineStr).slice(0, 10);
+  const [timelineRows] = await conn.execute(
+    `SELECT c.id, c.start_date, c.end_date
+     FROM task_categories tc
+     JOIN categories c ON c.id = tc.category_id
+     WHERE tc.task_id = ? AND c.user_id = ? AND c.type = 'timeline_proker'`,
+    [taskId, userId]
+  );
+
+  for (const tl of timelineRows) {
+    const start = normalizeDate(tl.start_date);
+    const end = normalizeDate(tl.end_date ?? tl.start_date);
+    const [countRows] = await conn.execute(
+      'SELECT COUNT(*) AS cnt FROM task_categories WHERE category_id = ?',
+      [tl.id]
+    );
+    const linkedCount = Number(countRows[0]?.cnt ?? 1);
+
+    let nextStart = start;
+    let nextEnd = end;
+
+    if (!start) {
+      nextStart = deadlineDate;
+      nextEnd = deadlineDate;
+    } else if (linkedCount <= 1) {
+      if (start === end || deadlineDate < start) {
+        nextStart = deadlineDate;
+        nextEnd = deadlineDate;
+      } else {
+        nextStart = start;
+        nextEnd = deadlineDate;
+      }
+    } else {
+      if (deadlineDate < start) nextStart = deadlineDate;
+      if (deadlineDate > end) nextEnd = deadlineDate;
+    }
+
+    if (nextStart !== start || nextEnd !== end) {
+      await conn.execute(
+        'UPDATE categories SET start_date = ?, end_date = ? WHERE id = ? AND user_id = ?',
+        [nextStart, nextEnd, tl.id, userId]
+      );
+    }
+  }
+}
+
 function assertReminder(reminderAt, deadline) {
   if (reminderAt && reminderAt > deadline) throw new HttpError(400, 'Waktu pengingat harus sebelum deadline');
 }
@@ -261,6 +315,8 @@ async function create(req, res) {
       pivotParams
     );
 
+    await syncTimelineCalendarFromTask(conn, taskId, req.userId, deadline);
+
     await conn.commit();
   } catch (err) {
     await conn.rollback();
@@ -327,6 +383,10 @@ async function update(req, res) {
         `INSERT INTO task_categories (task_id, category_id) VALUES ${valuePlaceholders}`,
         pivotParams
       );
+    }
+
+    if (has('deadline') || selectedCategories) {
+      await syncTimelineCalendarFromTask(conn, task.id, req.userId, next.deadline);
     }
 
     await conn.commit();

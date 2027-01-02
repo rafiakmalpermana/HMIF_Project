@@ -135,6 +135,21 @@ export default function TimelineWorkspace({
     setViewMode('day');
   };
 
+  const handleFocusTimeline = (item: Category) => {
+    const target = item.start_date ?? item.end_date;
+    if (!target) {
+      onEditCalendar(item);
+      return;
+    }
+    const [y, m] = target.slice(0, 10).split('-').map(Number);
+    if (y && m) {
+      setViewYear(y);
+      setViewMonth(m - 1);
+      setSelectedDate(target.slice(0, 10));
+      setViewMode('day');
+    }
+  };
+
   return (
     <View style={[styles.wrap, isDesktop && styles.wrapDesktop]}>
       <View style={[ui.card, styles.calendarCard, isDesktop && styles.calendarDesktop]}>
@@ -201,18 +216,24 @@ export default function TimelineWorkspace({
                     </Text>
 
                     <View style={styles.dotsRow}>
-                      {matched.slice(0, 3).map((item) => (
+                      {matched.slice(0, hasTaskDeadline ? 2 : 3).map((item) => (
                         <View
                           key={item.id}
                           style={[
                             styles.dot,
-                            { backgroundColor: isSelected ? colors.gold : (colorMap.get(item.id) ?? colors.crimson) },
+                            { backgroundColor: isSelected ? colors.gold : (colorMap.get(item.id) ?? colors.navy) },
                           ]}
                         />
                       ))}
-                      {matched.length === 0 && hasTaskDeadline && (
+                      {hasTaskDeadline && (
                         <View
-                          style={[styles.dot, { backgroundColor: isSelected ? colors.textLight : colors.crimson }]}
+                          style={[
+                            styles.deadlineDot,
+                            {
+                              backgroundColor: isSelected ? colors.textLight : colors.crimson,
+                              borderColor: isSelected ? colors.gold : '#FFFFFF',
+                            },
+                          ]}
                         />
                       )}
                     </View>
@@ -292,11 +313,11 @@ export default function TimelineWorkspace({
                   return (
                     <MotionListItem key={item.id} index={idx} staggerStepMs={35}>
                       <View style={[styles.timelineItem, { borderLeftColor: accent }]}>
-                        <View style={styles.timelineItemInfo}>
+                        <Pressable onPress={() => handleFocusTimeline(item)} style={styles.timelineItemInfo}>
                           <Text style={styles.timelineItemName}>{item.name}</Text>
                           <Text style={styles.timelineItemDate}>{range ?? 'Jadwal belum diatur'}</Text>
                           <Text style={styles.timelineItemCount}>{relatedCount} tugas terkait</Text>
-                        </View>
+                        </Pressable>
                         <Pressable onPress={() => onEditCalendar(item)} style={styles.editScheduleBtn}>
                           <Ionicons name="calendar-outline" size={14} color={colors.navy} />
                           <Text style={styles.editScheduleText}>Atur</Text>
@@ -489,6 +510,12 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
+  },
+  deadlineDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    borderWidth: 1,
   },
   legendRow: {
     flexDirection: 'row',

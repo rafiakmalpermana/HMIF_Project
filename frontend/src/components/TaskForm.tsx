@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { MorphButton, MotionFadeSlide } from '../../components/motion';
 import type { MorphButtonState } from '../../components/motion';
@@ -21,9 +21,11 @@ import {
   type TaskInput,
 } from '../types';
 import AuthImage from './AuthImage';
+import { formatTimelineRange } from './CalendarModal';
 import CategoryModal from './CategoryModal';
 import DateTimeField from './DateTimeField';
 import { Button, Chip, ErrorBox, Field, ui } from './ui';
+import ZoomablePhoto from './ZoomablePhoto';
 
 const PRESETS = [
   { label: '1 Hari', minutes: 1440 },
@@ -98,7 +100,24 @@ export default function TaskForm({
     return ordered;
   }, [selectedByType, categories]);
 
+  const selectedTimelineCategory = useMemo(() => {
+    const pickedId = selectedByType.timeline_proker;
+    if (pickedId === undefined) return null;
+    return categories.find((c) => c.id === pickedId && c.type === 'timeline_proker') ?? null;
+  }, [selectedByType.timeline_proker, categories]);
+
+  const applyTimelineDateToDeadline = (ymd: string) => {
+    const [y, m, d] = ymd.slice(0, 10).split('-').map(Number);
+    if (!y || !m || !d) return;
+    setDeadline((prev) => {
+      const next = new Date(prev);
+      next.setFullYear(y, m - 1, d);
+      return next;
+    });
+  };
+
   const toggleCategory = (type: CategoryType, id: number) => {
+    const isDeselecting = selectedByType[type] === id;
     setSelectedByType((prev) => {
       const next = { ...prev };
       if (next[type] === id) {
@@ -108,6 +127,15 @@ export default function TaskForm({
       }
       return next;
     });
+
+    // Saat memilih Timeline Proker yang sudah punya jadwal, sesuaikan tanggal deadline (jam tetap)
+    if (!isDeselecting && type === 'timeline_proker') {
+      const picked = categories.find((c) => c.id === id);
+      const targetDate = picked?.end_date ?? picked?.start_date;
+      if (targetDate) {
+        applyTimelineDateToDeadline(targetDate);
+      }
+    }
   };
 
   const toggleReminder = async (value: boolean) => {
@@ -209,15 +237,19 @@ export default function TaskForm({
                     {hasSelection && <Text style={styles.groupPickedTag}>Terpilih</Text>}
                   </View>
                   <View style={ui.row}>
-                    {list.map((c) => (
-                      <Chip
-                        key={c.id}
-                        label={c.name}
-                        color={typeInfo[type].color}
-                        active={selectedByType[type] === c.id}
-                        onPress={() => toggleCategory(type, c.id)}
-                      />
-                    ))}
+                    {list.map((c) => {
+                      const range =
+                        type === 'timeline_proker' ? formatTimelineRange(c.start_date, c.end_date) : null;
+                      return (
+                        <Chip
+                          key={c.id}
+                          label={range ? `${c.name} (${range})` : c.name}
+                          color={typeInfo[type].color}
+                          active={selectedByType[type] === c.id}
+                          onPress={() => toggleCategory(type, c.id)}
+                        />
+                      );
+                    })}
                   </View>
                 </View>
               )
@@ -228,6 +260,13 @@ export default function TaskForm({
           </View>
 
           <DateTimeField label="Deadline" value={deadline} onChange={setDeadline} />
+          {selectedTimelineCategory && (
+            <Text style={styles.timelineSyncNote}>
+              {selectedTimelineCategory.start_date
+                ? `Tersinkron dengan jadwal Timeline "${selectedTimelineCategory.name}" (${formatTimelineRange(selectedTimelineCategory.start_date, selectedTimelineCategory.end_date)}). Mengubah deadline akan ikut menyesuaikan kalender.`
+                : `Jadwal Timeline "${selectedTimelineCategory.name}" belum diatur — akan otomatis diisi mengikuti tanggal deadline saat disimpan.`}
+            </Text>
+          )}
 
           <Text style={ui.label}>Prioritas</Text>
           <View style={[ui.row, styles.block]}>
@@ -242,22 +281,18 @@ export default function TaskForm({
             ))}
           </View>
 
-          {task && (
-            <>
-              <Text style={ui.label}>Status</Text>
-              <View style={[ui.row, styles.block]}>
-                {(Object.keys(statusInfo) as Status[]).map((key) => (
-                  <Chip
-                    key={key}
-                    label={statusInfo[key].label}
-                    color={statusInfo[key].color}
-                    active={status === key}
-                    onPress={() => setStatus(key)}
-                  />
-                ))}
-              </View>
-            </>
-          )}
+          <Text style={ui.label}>Status</Text>
+          <View style={[ui.row, styles.block]}>
+            {(Object.keys(statusInfo) as Status[]).map((key) => (
+              <Chip
+                key={key}
+                label={statusInfo[key].label}
+                color={statusInfo[key].color}
+                active={status === key}
+                onPress={() => setStatus(key)}
+              />
+            ))}
+          </View>
 
           <Field
             label="Deskripsi (Opsional)"
@@ -272,10 +307,16 @@ export default function TaskForm({
           <View style={styles.block}>
             {photo ? (
               <MotionFadeSlide variant="section">
-                <Image source={{ uri: photo.uri }} style={styles.preview} resizeMode="contain" />
+                <ZoomablePhoto
+                  source={{ uri: photo.uri }}
+                  initialWidth={photo.width}
+                  initialHeight={photo.height}
+                  maxHeight={300}
+                  title={title.trim() || 'Pratinjau Foto Lampiran'}
+                />
               </MotionFadeSlide>
             ) : (
-              task?.photo_name && <AuthImage key={task.photo_name} task={task} />
+              task?.photo_name && <AuthImage key={task.photo_name} task={task} maxHeight={300} />
             )}
             <View style={styles.photoButtons}>
               <View style={styles.flex}>
@@ -346,12 +387,16 @@ export default function TaskForm({
       <CategoryModal
         visible={managing}
         onClose={() => setManaging(false)}
-        onAdded={(created) =>
+        onAdded={(created) => {
           setSelectedByType((prev) => ({
             ...prev,
             [created.type]: created.id,
-          }))
-        }
+          }));
+          if (created.type === 'timeline_proker') {
+            const targetDate = created.end_date ?? created.start_date;
+            if (targetDate) applyTimelineDateToDeadline(targetDate);
+          }
+        }}
         onDeleted={(deletedId) =>
           setSelectedByType((prev) => {
             const next = { ...prev };
@@ -407,11 +452,11 @@ const styles = StyleSheet.create({
     color: '#2F6F4E',
   },
   block: { marginBottom: 16, gap: 8 },
-  preview: { width: '100%', height: 240, borderRadius: 12, backgroundColor: colors.border },
   photoButtons: { flexDirection: 'row', gap: 8 },
   flex: { flex: 1 },
   switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   switchLabel: { fontWeight: '700', color: colors.navy },
   reminder: { gap: 8 },
+  timelineSyncNote: { fontSize: 12, color: colors.navy, backgroundColor: colors.goldSoft, borderWidth: 1, borderColor: colors.gold, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, marginTop: -6, marginBottom: 14, lineHeight: 17 },
   hint: { color: colors.muted, marginBottom: 8 },
 });

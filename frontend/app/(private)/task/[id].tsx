@@ -6,14 +6,14 @@ import { AnimatedCheckbox, MorphButton, MotionFadeSlide } from '../../../compone
 import type { MorphButtonState } from '../../../components/motion';
 import { MOTION_DURATION, useSafeTimeout } from '../../../constants/motion';
 import AuthImage from '../../../src/components/AuthImage';
-import { Badge, Button, ErrorBox, ui } from '../../../src/components/ui';
+import { Badge, Button, Chip, ErrorBox, ui } from '../../../src/components/ui';
 import { formatDateTime, fromApiDate } from '../../../src/date';
 import { confirmAction, showAlert } from '../../../src/dialog';
 import { applyReminder, cancelReminder, isReminderScheduled } from '../../../src/notifications';
 import { useAppDispatch, useAppSelector } from '../../../src/store/hooks';
 import { deleteTask, fetchTask, updateTask } from '../../../src/store/taskSlice';
 import { colors, priorityInfo, statusInfo, typeInfo } from '../../../src/theme';
-import { getTaskCategories } from '../../../src/types';
+import { getTaskCategories, type Status } from '../../../src/types';
 
 export default function TaskDetailScreen() {
   const id = Number(useLocalSearchParams<{ id: string }>().id);
@@ -60,9 +60,10 @@ export default function TaskDetailScreen() {
   const taskCategories = getTaskCategories(task);
   const done = task.status === 'done';
 
-  const toggleDone = async () => {
+  const changeStatus = async (nextStatus: Status) => {
+    if (toggleState === 'loading' || nextStatus === task.status) return;
     setToggleState('loading');
-    const result = await dispatch(updateTask({ id, body: { status: done ? 'todo' : 'done' } }));
+    const result = await dispatch(updateTask({ id, body: { status: nextStatus } }));
     if (updateTask.fulfilled.match(result)) {
       await applyReminder(result.payload);
       setToggleState('success');
@@ -73,6 +74,17 @@ export default function TaskDetailScreen() {
       schedule(() => setToggleState('idle'), 900);
     }
   };
+
+  const nextStepStatus: Status =
+    task.status === 'todo' ? 'in_progress' : task.status === 'in_progress' ? 'done' : 'todo';
+  const nextStepLabel =
+    task.status === 'todo'
+      ? 'Mulai Kerjakan'
+      : task.status === 'in_progress'
+        ? 'Tandai Selesai'
+        : 'Tandai Belum Selesai';
+  const nextStepColor =
+    task.status === 'todo' ? colors.maroon : task.status === 'in_progress' ? '#2F6F4E' : colors.navy;
 
   const confirmDelete = () => {
     confirmAction(
@@ -110,7 +122,7 @@ export default function TaskDetailScreen() {
           <AnimatedCheckbox
             checked={done}
             disabled={toggleState === 'loading'}
-            onToggle={() => void toggleDone()}
+            onToggle={() => void changeStatus(done ? 'todo' : 'done')}
             activeColor="#2F6F4E"
             inactiveBorderColor={colors.gold}
             size={24}
@@ -138,19 +150,34 @@ export default function TaskDetailScreen() {
           <Text style={styles.value}>{task.description || '-'}</Text>
         </View>
 
-        {task.photo_name && <AuthImage key={task.photo_name} task={task} />}
+        {task.photo_name && <AuthImage key={task.photo_name} task={task} maxHeight={420} />}
+
+        <View style={[ui.card, styles.statusCard]}>
+          <Text style={ui.label}>Ubah Status Cepat</Text>
+          <View style={ui.row}>
+            {(Object.keys(statusInfo) as Status[]).map((key) => (
+              <Chip
+                key={key}
+                label={statusInfo[key].label}
+                color={statusInfo[key].color}
+                active={task.status === key}
+                onPress={() => void changeStatus(key)}
+              />
+            ))}
+          </View>
+        </View>
 
         <MorphButton
-          label={done ? 'Tandai Belum Selesai' : 'Tandai Selesai'}
+          label={nextStepLabel}
           loadingLabel="Memperbarui..."
           successLabel="Status Diperbarui"
           errorLabel="Coba Lagi"
           state={toggleState}
-          backgroundColor="#2F6F4E"
+          backgroundColor={nextStepColor}
           successColor="#2F6F4E"
           errorColor={colors.danger}
           textColor={colors.textLight}
-          onPress={() => void toggleDone()}
+          onPress={() => void changeStatus(nextStepStatus)}
         />
         <Button
           title="Edit Tugas"
@@ -172,6 +199,7 @@ const styles = StyleSheet.create({
   title: { flex: 1, fontSize: 22, fontWeight: '800', color: colors.navy },
   titleDone: { textDecorationLine: 'line-through', color: colors.muted },
   card: { gap: 2 },
+  statusCard: { gap: 4 },
   spaced: { marginTop: 12 },
   value: { color: colors.text, fontSize: 15 },
 });

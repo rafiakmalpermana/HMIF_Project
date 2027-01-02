@@ -10,6 +10,7 @@ import { MOTION_DURATION, useSafeTimeout } from '../../constants/motion';
 import { confirmAction, showAlert } from '../dialog';
 import { cancelReminder } from '../notifications';
 import { addCategory, fetchCategories, removeCategory, updateCategory } from '../store/categorySlice';
+import { fetchTasks } from '../store/taskSlice';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { CATEGORY_TYPE_ORDER, colors, gradients, typeInfo } from '../theme';
 import type { Category, CategoryType } from '../types';
@@ -98,9 +99,11 @@ export default function CategoryModal({
   const handleSaveCalendar = async ({
     startDate: nextStart,
     endDate: nextEnd,
+    syncTaskDeadlines,
   }: {
     startDate: string | null;
     endDate: string | null;
+    syncTaskDeadlines?: boolean;
   }) => {
     if (!editingCategory) {
       setStartDate(nextStart);
@@ -111,13 +114,20 @@ export default function CategoryModal({
     const result = await dispatch(
       updateCategory({
         id: editingCategory.id,
-        body: { start_date: nextStart, end_date: nextEnd },
+        body: {
+          start_date: nextStart,
+          end_date: nextEnd,
+          sync_task_deadlines: Boolean(syncTaskDeadlines),
+        },
       })
     );
     if (!updateCategory.fulfilled.match(result)) {
       const msg = result.payload ?? 'Jadwal timeline tidak tersimpan.';
       showAlert('Gagal Menyimpan', msg);
       throw new Error(msg);
+    }
+    if (syncTaskDeadlines) {
+      void dispatch(fetchTasks({}));
     }
   };
 
@@ -316,6 +326,7 @@ export default function CategoryModal({
           title={editingCategory ? editingCategory.name : 'Atur Jadwal Timeline'}
           initialStart={editingCategory ? editingCategory.start_date : startDate}
           initialEnd={editingCategory ? editingCategory.end_date : endDate}
+          showSyncTasks={Boolean(editingCategory)}
           onClose={() => setCalendarOpen(false)}
           onSave={handleSaveCalendar}
         />

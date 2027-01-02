@@ -23,6 +23,7 @@ export interface CategoryInput {
   type: CategoryType;
   start_date?: string | null;
   end_date?: string | null;
+  sync_task_deadlines?: boolean;
 }
 
 export interface Task {
@@ -62,6 +63,8 @@ export interface PickedPhoto {
   uri: string;
   name: string;
   mimeType: 'image/jpeg' | 'image/png';
+  width?: number;
+  height?: number;
 }
 
 const CATEGORY_TYPE_RANK: Record<CategoryType, number> = {

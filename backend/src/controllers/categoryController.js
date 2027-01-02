@@ -119,11 +119,42 @@ async function update(req, res) {
   const startRaw = body.start_date !== undefined ? body.start_date : normalizeDate(current.start_date);
   const endRaw = body.end_date !== undefined ? body.end_date : normalizeDate(current.end_date);
   const { startDate, endDate } = resolveTimelineDates(type, startRaw, endRaw);
+  const shouldSyncDeadlines = Boolean(body.sync_task_deadlines) && type === 'timeline_proker' && Boolean(endDate);
 
-  await pool.execute(
-    'UPDATE categories SET name = ?, type = ?, color_hex = ?, start_date = ?, end_date = ? WHERE id = ? AND user_id = ?',
-    [name, type, colorHex, startDate, endDate, current.id, req.userId]
-  );
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    await conn.execute(
+      'UPDATE categories SET name = ?, type = ?, color_hex = ?, start_date = ?, end_date = ? WHERE id = ? AND user_id = ?',
+      [name, type, colorHex, startDate, endDate, current.id, req.userId]
+    );
+
+    if (shouldSyncDeadlines) {
+      // Sesuaikan tanggal deadline tugas terkait ke tanggal selesai timeline (jam tetap dipertahankan)
+      await conn.execute(
+        `UPDATE tasks t
+         JOIN task_categories tc ON tc.task_id = t.id
+         SET t.deadline = CONCAT(?, ' ', TIME_FORMAT(t.deadline, '%H:%i:%s')),
+             t.reminder_at = CASE
+               WHEN t.reminder_at IS NOT NULL
+                AND t.reminder_at > CONCAT(?, ' ', TIME_FORMAT(t.deadline, '%H:%i:%s'))
+               THEN NULL
+               ELSE t.reminder_at
+             END
+         WHERE tc.category_id = ? AND t.user_id = ?`,
+        [endDate, endDate, current.id, req.userId]
+      );
+    }
+
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+
   const updated = await findOwned('categories', current.id, req.userId);
   send(res, 200, 'Kategori diperbarui', formatCategory(updated));
 }

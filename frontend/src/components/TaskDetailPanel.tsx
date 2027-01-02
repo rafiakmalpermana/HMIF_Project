@@ -7,15 +7,16 @@ import type { MorphButtonState } from '../../components/motion';
 import { MOTION_DURATION } from '../../constants/motion';
 import { formatDateTime, fromApiDate } from '../date';
 import { colors, priorityInfo, statusInfo, typeInfo } from '../theme';
-import { getTaskCategories, type CategoryType, type Task } from '../types';
+import { getTaskCategories, type CategoryType, type Status, type Task } from '../types';
 import AuthImage from './AuthImage';
-import { Badge, Button, ui } from './ui';
+import { Badge, Button, Chip, ui } from './ui';
 
 export default function TaskDetailPanel({
   task,
   activeType,
   busy = false,
   onToggleDone,
+  onChangeStatus,
   onEdit,
   onDelete,
   onOpenFull,
@@ -25,6 +26,7 @@ export default function TaskDetailPanel({
   activeType?: CategoryType;
   busy?: boolean;
   onToggleDone: (task: Task) => void;
+  onChangeStatus?: (task: Task, nextStatus: Status) => void;
   onEdit: (task: Task) => void;
   onDelete: (task: Task) => void;
   onOpenFull: (task: Task) => void;
@@ -93,6 +95,23 @@ export default function TaskDetailPanel({
   const done = task.status === 'done';
   const overdue = !done && fromApiDate(task.deadline).getTime() < Date.now();
 
+  const nextStepStatus: Status =
+    task.status === 'todo' ? 'in_progress' : task.status === 'in_progress' ? 'done' : 'todo';
+  const nextStepLabel =
+    task.status === 'todo'
+      ? 'Mulai Kerjakan'
+      : task.status === 'in_progress'
+        ? 'Tandai Selesai'
+        : 'Tandai Belum Selesai';
+  const nextStepColor =
+    task.status === 'todo' ? colors.maroon : task.status === 'in_progress' ? '#2F6F4E' : colors.navy;
+
+  const handleStatusSelect = (target: Status) => {
+    if (busy || target === task.status) return;
+    if (onChangeStatus) onChangeStatus(task, target);
+    else onToggleDone(task);
+  };
+
   return (
     <MotionFadeSlide key={`task-detail-${task.id}`} variant="section">
       <View style={[ui.card, styles.panel, { borderTopColor: type.color }]}>
@@ -150,19 +169,34 @@ export default function TaskDetailPanel({
           <Text style={styles.descText}>{task.description || 'Belum ada deskripsi.'}</Text>
         </View>
 
-        {task.photo_name ? <AuthImage key={task.photo_name} task={task} /> : null}
+        {task.photo_name ? <AuthImage key={task.photo_name} task={task} maxHeight={360} /> : null}
+
+        <View style={styles.statusSwitchBox}>
+          <Text style={ui.label}>Ubah Status Cepat</Text>
+          <View style={ui.row}>
+            {(Object.keys(statusInfo) as Status[]).map((key) => (
+              <Chip
+                key={key}
+                label={statusInfo[key].label}
+                color={statusInfo[key].color}
+                active={task.status === key}
+                onPress={() => handleStatusSelect(key)}
+              />
+            ))}
+          </View>
+        </View>
 
         <View style={styles.actions}>
           <MorphButton
-            label={done ? 'Tandai Belum Selesai' : 'Tandai Selesai'}
+            label={nextStepLabel}
             loadingLabel="Memperbarui..."
             successLabel="Status Diperbarui"
             state={toggleState}
-            backgroundColor="#2F6F4E"
+            backgroundColor={nextStepColor}
             successColor="#2F6F4E"
             errorColor={colors.danger}
             textColor={colors.textLight}
-            onPress={() => onToggleDone(task)}
+            onPress={() => handleStatusSelect(nextStepStatus)}
           />
           <View style={styles.actionRow}>
             <View style={styles.flex}>
@@ -276,6 +310,9 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.text,
     lineHeight: 21,
+  },
+  statusSwitchBox: {
+    gap: 2,
   },
   actions: {
     gap: 8,
